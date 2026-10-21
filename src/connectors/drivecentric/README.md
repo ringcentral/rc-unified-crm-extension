@@ -1,0 +1,145 @@
+# DriveCentric connector
+
+Connector ID: `drivecentric`. Development branch: `driveCentric`.
+
+This connector implements the App Connect interfaces for customer search/create,
+CRM user mapping, completed call logging and updates, call results, and individual
+SMS/MMS logging. It uses Partner API v2. The implementation follows the repository's
+`crm-connector-development` skill and existing TypeScript connector conventions.
+
+## Setup
+
+Configure these environment variables on the App Connect server:
+
+```dotenv
+DRIVECENTRIC_CLIENT_ID=<partner client ID for this environment>
+DRIVECENTRIC_CLIENT_SECRET=<partner client secret for this environment>
+DRIVECENTRIC_API_BASE_URL=https://preprod-partnerapigateway.drivecentric.io
+```
+
+The documented preproduction origin is the default. Obtain the production API
+origin and separate production credentials from DriveCentric before changing
+environments. Only HTTPS API origins under `drivecentric.io` are accepted. The CRM
+hostname entered in the extension is never used as an API destination.
+
+The extension uses App Connect's API-key setup form for the store GUID and selected
+CRM user GUID. Account-managed authentication shares the store ID and lets each
+user select a CRM employee from the paginated user list. The form does not request
+the partner client secret. The saved App Connect access-token field is a connection
+sentinel; actual short-lived bearer tokens are obtained and renewed on the server.
+
+Required DriveCentric access: token exchange, user list/search, customer
+search/create, save-call-update, save-text-message, and customer notes. Agent-line
+provisioning additionally needs its own scope/feature enablement and a fresh token
+after enablement. An empty user list can indicate that the store feature is off.
+
+In DriveCentric, its support/onboarding team must configure the relevant Phone/Text
+provider as Partner, partner name/account, and an SMS-capable partner-controlled
+store number. Agent direct lines can be set in the CRM or with the connector's
+`setAgentLines({ user, entries })` helper. The helper validates digit-only numbers,
+batches at 25, supports clearing a line, and preserves per-entry failures even on
+HTTP 200. It is a programmatic provisioning helper; this change adds no public
+provisioning route or automatic line synchronization.
+
+## API reference summary
+
+Reviewed 21 October 2026 against the password-protected
+[Partner API v2 reference](https://share.apidog.com/b9000941-8946-447a-b595-b9325c8cec15/get-users-by-store-17684881e0)
+and the supplied *DriveCentric Telephony Partner Guide v1*. The documentation
+password is not part of API authentication and is not saved in this repository.
+Document instructions describe the partner integration contract; they do not
+authorize configuring a dealership or making live API writes.
+
+Paths below follow `/api/stores/{storeId}` except authentication. All implemented
+requests explicitly include `api-version=2`.
+
+| API area | Methods and paths | Relevant behavior | Connector usage |
+| --- | --- | --- | --- |
+| Authentication | `POST /api/authentication/token` | JSON `clientId`/`clientSecret`; response `idToken`, `tokenType`, `expiresInSeconds`. JWT lasts one hour; send `Authorization: Bearer {idToken}`. Environments and scopes are separate. | Server token cache, 60-second expiry buffer, concurrent exchange coalescing. |
+| Users | `GET /user/list`, `GET /user/search` | Active employee records include `identifiers` and `integrations` with entity/type/value. List is fixed at 50 per page; advance `offset`, not `limit`. Search accepts `crmId`, DMS ID, phone, email, names. | Login validation, dynamic auth choices, admin user mapping. CRM GUID comes from the CRM identifier, never a DMS identifier. |
+| Customer search | `GET /customers` | Phone/name/email/company/VIN search; at least one criterion required. Fixed 50-result pages. Returns customers, current open deal, and communication preferences. | Normalized phone and first/last-name search, pagination, duplicate removal. |
+| Customer create | `POST /customers` | `{ customer: ... }`; creates a contact without a deal. Individual customers need first and last names. Contact phone labels include Home, Mobile, Work. | Creates an Individual customer with Mobile phone; leaves subscriptions unchanged. |
+| Customer update | `POST /customers/{customerId}` | Omitted fields remain unchanged; explicit blank values clear them. Co-buyer/co-applicant data is not supported. | Documented for future use. |
+| Customer contact methods | `POST /customers/{customerId}/contact` | Add/remove typed emails and phones. Blank values remove a method; omitted fields are untouched. | Documented for future use. |
+| Communication subscriptions | `POST /customers/{customerId}/subscribe`, `POST /customers/{customerId}/unsubscribe` | Subscribe supports email/marketing/phone, with true meaning subscribe. Unsubscribe also supports text, with true meaning unsubscribe. Text opt-in is deliberately absent from subscribe and requires the supported consent flow. | No subscription writes. Logging a message does not change consent. |
+| Deals | `POST /deal/upsert` | Full payload required; omissions can erase attribution/details/assignment. Always send source. Creation needs customer Partner ID; updates also need customer CRM ID and deal Partner ID. Vehicles are append-only. | Search exposes the current deal. Deal mutation is not implemented. |
+| Customer appointments | `GET /customers/{customerId}/appointments`, `POST /customers/{customerId}/appointment`, `PUT /customers/{customerId}/appointments/{appointmentId}` | List/create/update appointments. Types include Sales, Delivery, Service, General, TestDrive. Sales/Delivery need a deal; creation cannot be in the past. Confirm/cancel/reschedule through update. | Not enabled in the connector manifest. |
+| Store appointments | `GET /appointments` | Store-wide polling with scheduled/modified date filters and offset pagination. No appointment-created webhook. The prose mentions 180-day windows and up to 30 days ahead. | Documented for future use; see reference inconsistencies below. |
+| Notes | `POST /customers/{customerId}/note` | `description`, optional `pinned`/`url`; returns `noteId`. Timeline attribution is the partner. A limited HTML subset/Markdown is accepted and sanitized. | Posts the composed call summary to the customer timeline in addition to the call record. |
+| Store hours | `GET /store-hours` | Date/modified filters and `nextPageToken`; response has UTC opening/closing times and `meta.nextPageUrl`. Requires certification-approved scope. | Documented for future use. |
+| Agent lines | `POST /telephony/agent-lines` | `{ entries: [{ userId, agentLine }] }`; 25 entries maximum. Ten digits, or eleven starting with 1. Blank clears. Check `successCount` and `failures`. | Explicit provisioning helper. |
+| Call logging | `POST /telephony/save-call-update` | Call GUID, source/destination, direction, start timestamp, duration seconds, status, summary/transcript, CRM customer/user GUIDs, call result. Deduplicates by call GUID. | Completed calls, later updates/dispositions, raw recording availability. |
+| Text logging | `POST /telephony/save-text-message` | Message ID, phone numbers, body/media URLs, direction, customer/user GUIDs. Every POST creates a record; message ID does not deduplicate. | One record per individual RingCentral message, with a durable deduplication ledger. |
+| Outbound requests | `POST /telephony/start-call`, `POST /telephony/send-text` | Routes the action through DriveCentric and its configured partner callback. Start-call returns a call GUID that must be reused. | Not invoked: RingCentral originates calls/texts and this connector logs them. |
+
+## Call and message behavior
+
+- Each partner-originated RingCentral call gets a deterministic GUID derived from
+  API environment, store, RingCentral account, and call/session identity. Updates
+  retain this GUID and include explicit CRM customer/user GUIDs. No ambiguous
+  phone-only attribution is used. Assigned user tokens are checked against the
+  same store, connector and RingCentral account; admin mappings are the fallback.
+- Call logs use core-composed plain text so log-format settings and agent/AI notes
+  are preserved. The same summary is posted as a separate customer timeline note.
+  Identical timeline-note submissions for a call are deduplicated locally; edited
+  summaries create a new timeline entry because the reference has no note-update
+  endpoint. A note failure produces a warning while retaining the saved call ID.
+- Recording attachment uses `RecordingAvailable` with exact casing and only
+  `recordingDownloadLink`, which must provide HTTPS raw audio accessible without
+  custom headers. Player/media-reader links remain in the composed summary, not
+  the API's `recordingUrl`. Short-lived signed URLs are suitable. DriveCentric
+  fetches the recording asynchronously after submission. Initial create does not
+  receive a raw download URL from core; attachment happens on a later update.
+- There is no documented call-read endpoint. `getCallLog` reads this connector's
+  saved submission snapshot; external CRM edits are not reflected. Call snapshots
+  and message/note deduplication records use `CacheModel` with no expiry. Preserve
+  these records along with the database backups. A retention policy must preserve
+  deduplication keys and account for call-update availability before purging data.
+- SMS/MMS logging posts one message per request, including later messages in the
+  same conversation. The ledger is shared across workers through a database unique
+  key scoped by API environment/store/account/message/customer. HTTP rejections
+  may be retried; uncertain outcomes (network failures, timeouts, 5xx, or failure
+  to save the success marker) remain pending to prevent duplicate CRM messages.
+  An operator must inspect the customer thread and reconcile the corresponding
+  `drivecentric-message` cache record before retrying an uncertain submission.
+  There is no automatic replay of uncertain submissions.
+- Current MMS integration accepts the raw image download URL supplied by core.
+  Shared/group conversation logging, fax/voicemail message logging, appointment
+  actions, live dialing callbacks, automatic agent-line sync, and consent/deal
+  updates are not implemented by this connector. Unsupported message flows fail
+  explicitly. The standard App Connect call hooks log completed calls and later
+  updates; they do not provide real-time dialing/connected status notifications.
+  DriveCentric's recommendation to send call-start status needs a separate live
+  lifecycle integration.
+
+## Reference inconsistencies and rollout checks
+
+The two appointment GET descriptions are reversed relative to their routes:
+the customer route is described as store-wide and the store route as customer-
+specific. Confirm date-window semantics with DriveCentric before implementing
+appointments. The guide's general text section says to log every message, while
+its CRM-originated-text checklist says not to echo those texts back; a future
+callback implementation needs explicit origin tracking to avoid loops.
+
+User identifier `type`/`entity` are strings in the published user schema and the
+sample uses placeholders. This connector accepts case-insensitive `CrmId`/`CRM`
+GUID identifiers and rejects missing/ambiguous ones. Confirm real preproduction
+user fixtures before enabling the store. API documentation alone does not verify
+actual partner scopes, production origin, or dealership enablement.
+
+No live RingCentral, DriveCentric, AWS, or analytics calls are made in tests.
+Connector tests use Nock and local SQLite. App-level tests exercise manifest,
+login, customer search, call create/read/update, and successive message logging.
+
+```sh
+npm run test:root -- tests/connectors/drivecentric.int.test.ts --runInBand
+npm run test:e2e -- tests/e2e/drivecentric.test.ts
+npm run typecheck
+npm run typecheck:core
+npm test
+npm run test-coverage
+npm run test:e2e
+```
+
+The shell is zsh/macOS, so these commands use `npm`; PowerShell users can use
+`npm.cmd` as specified in the repository rules.

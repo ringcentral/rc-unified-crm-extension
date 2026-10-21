@@ -1,0 +1,55 @@
+{
+  "name": "drivecentric",
+  "displayName": "DriveCentric",
+  "version": "1.0.0",
+  "serverUrl": "https://unified-crm-extension.labs.ringcentral.com",
+  "description": "Search customers and log RingCentral calls and individual SMS/MMS messages in DriveCentric.",
+  "environment": {
+    "type": "dynamic",
+    "urlIdentifier": "*.drivecentric.com",
+    "instructions": ["Enter the URL you use to sign in to DriveCentric."]
+  },
+  "auth": {
+    "type": "apiKey",
+    "apiKey": {
+      "page": {
+        "title": "DriveCentric",
+        "warning": "Your server administrator must configure DriveCentric partner API credentials. Select the store and your CRM user.",
+        "content": [
+          { "type": "string", "const": "storeId", "title": "Store ID (GUID)", "required": true, "managed": true, "managedScope": "account", "managedFieldType": "input" },
+          { "type": "string", "const": "crmUserId", "title": "DriveCentric user", "required": true, "managed": true, "managedScope": "user", "managedFieldType": "dynamic" }
+        ]
+      }
+    }
+  },
+  "logFormat": "text/plain",
+  "contactTypes": [{ "display": "Customer", "value": "contact" }],
+  "canOpenLogPage": false,
+  "enableFallbackContactPageUrl": false,
+  "enableExtensionNumberLoggingSetting": false,
+  "page": {
+    "useContactSearch": true,
+    "callLog": {
+      "canOpenLogPage": false,
+      "additionalFields": [{
+        "title": "Call result", "const": "callResult", "type": "selection", "contactDependent": false,
+        "selections": [
+          { "const": "PhoneConversation", "title": "Phone conversation" },
+          { "const": "PhoneLeftVoicemail", "title": "Left voicemail" },
+          { "const": "PhoneLeftNoVoicemail", "title": "Left no voicemail" },
+          { "const": "AppointmentSet", "title": "Appointment set" },
+          { "const": "PhoneNoAnswer", "title": "No answer" },
+          { "const": "BadPhoneNumber", "title": "Bad phone number" },
+          { "const": "Other", "title": "Other" }
+        ]
+      }]
+    },
+    "messageLog": { "additionalFields": [] }
+  },
+  "serverSideLogging": {
+    "useAdminAssignedUserToken": true,
+    "enableUserMapping": true,
+    "url": "https://crm-logging.labs.ringcentral.com"
+  },
+  "settings": []
+}

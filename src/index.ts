@@ -11,6 +11,7 @@ const jwt = /** @type {any} */ (require('@app-connect/core/lib/jwt'));
 const axios = /** @type {any} */ (require('axios'));
 const bullhorn = /** @type {any} */ (require('./connectors/bullhorn'));
 const clio = /** @type {any} */ (require('./connectors/clio'));
+const drivecentric = require('./connectors/drivecentric');
 const googleSheets = /** @type {any} */ (require('./connectors/googleSheets'));
 const insightly = /** @type {any} */ (require('./connectors/insightly'));
 const netsuite = /** @type {any} */ (require('./connectors/netsuite'));
@@ -44,11 +45,14 @@ function sendInternalServerError(res, error, message) {
 }
 
 // Register connectors
-connectorRegistry.setDefaultManifest(require('./connectors/manifest.json'));
+const connectorManifest = require('./connectors/manifest.json');
+connectorManifest.platforms.drivecentric = require('./connectors/drivecentric/manifest.json');
+connectorRegistry.setDefaultManifest(connectorManifest);
 connectorRegistry.setReleaseNotes(require('./releaseNotes.json'));
 
 connectorRegistry.registerConnector('bullhorn', bullhorn);
 connectorRegistry.registerConnector('clio', clio);
+connectorRegistry.registerConnector('drivecentric', drivecentric, connectorManifest);
 connectorRegistry.registerConnector('googleSheets', googleSheets);
 connectorRegistry.registerConnector('insightly', insightly);
 connectorRegistry.registerConnector('netsuite', netsuite);

@@ -1,0 +1,418 @@
+const axios = require('axios');
+const { createHash } = require('crypto');
+const { parsePhoneNumber } = require('awesome-phonenumber');
+const { CacheModel } = require('@app-connect/core/models/cacheModel');
+const { UserModel } = require('@app-connect/core/models/userModel');
+const { AdminConfigModel } = require('@app-connect/core/models/adminConfigModel');
+const jwt = require('@app-connect/core/lib/jwt');
+const logger = require('@app-connect/core/lib/logger');
+const { LOG_DETAILS_FORMAT_TYPE } = require('@app-connect/core/lib/constants');
+
+const CONNECTED = 'drivecentric-connected';
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CALL_RESULTS = ['Undefined', 'PhoneConversation', 'PhoneLeftVoicemail', 'PhoneLeftNoVoicemail',
+    'AppointmentSet', 'PhoneNoAnswer', 'BadPhoneNumber', 'Other'];
+let token: { value: string; expires: number; key: string } | undefined;
+let tokenRequest: { key: string; promise: Promise<string> } | undefined;
+
+function getAuthType() { return 'apiKey'; }
+function getBasicAuth() { return ''; }
+function getLogFormatType() { return LOG_DETAILS_FORMAT_TYPE.PLAIN_TEXT; }
+
+function apiBase() {
+    const base = new URL(process.env.DRIVECENTRIC_API_BASE_URL || 'https://preprod-partnerapigateway.drivecentric.io');
+    if (base.protocol !== 'https:' || base.username || base.password || base.pathname !== '/' || base.search || base.hash
+        || !base.hostname.endsWith('.drivecentric.io')) {
+        throw new Error('DRIVECENTRIC_API_BASE_URL must be an HTTPS DriveCentric API origin.');
+    }
+    return base.origin;
+}
+
+function getOauthInfo() {
+    const clientId = process.env.DRIVECENTRIC_CLIENT_ID;
+    const clientSecret = process.env.DRIVECENTRIC_CLIENT_SECRET;
+    if (!clientId || !clientSecret) throw new Error('DriveCentric partner credentials are not configured on the server.');
+    return { clientId, clientSecret, accessTokenUri: `${apiBase()}/api/authentication/token` };
+}
+
+function hash(value: unknown) { return createHash('sha256').update(JSON.stringify(value)).digest('hex'); }
+
+async function accessToken() {
+    const credentials = getOauthInfo();
+    const key = hash(credentials);
+    if (token?.key === key && token.expires > Date.now() + 60000) return token.value;
+    if (tokenRequest?.key === key) return tokenRequest.promise;
+    const promise = (async () => {
+        const response = await axios.post(credentials.accessTokenUri, {
+            clientId: credentials.clientId, clientSecret: credentials.clientSecret
+        }, { params: { 'api-version': '2' }, timeout: 15000 });
+        const data = response.data;
+        if (!data?.idToken || !(Number(data.expiresInSeconds) > 0)) throw new Error('DriveCentric returned an invalid token response.');
+        token = { value: data.idToken, expires: Date.now() + Number(data.expiresInSeconds) * 1000, key };
+        return token.value;
+    })();
+    tokenRequest = { key, promise };
+    try { return await promise; }
+    finally { if (tokenRequest?.promise === promise) tokenRequest = undefined; }
+}
+
+function guid(value, label) {
+    if (typeof value !== 'string' || !GUID.test(value) || /^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(value)) {
+        throw new Error(`${label} must be a non-empty GUID.`);
+    }
+    return value.toLowerCase();
+}
+
+function storeId(user) { return guid(user.platformAdditionalInfo?.storeId, 'Store ID'); }
+
+async function request(user, method, path, data?, params = {}) {
+    // No automatic POST retry: SMS and notes have no server-side idempotency guarantee.
+    const bearer = await accessToken();
+    try {
+        return await axios({
+            method, url: `${apiBase()}/api/stores/${storeId(user)}${path}`,
+            headers: { Authorization: `Bearer ${bearer}` },
+            params: { ...params, 'api-version': '2' }, data, timeout: 20000
+        });
+    } catch (error) {
+        if (error.response?.status === 401 && token?.value === bearer) token = undefined;
+        throw error;
+    }
+}
+
+function tracking(response) {
+    return {
+        ratelimitRemaining: response.headers?.['x-ratelimit-remaining'],
+        ratelimitAmount: response.headers?.['x-ratelimit-limit'],
+        ratelimitReset: response.headers?.['x-ratelimit-reset']
+    };
+}
+
+function feedback(message, messageType = 'success') { return { message, messageType, ttl: 3000 }; }
+
+async function pages(user, path, property, params = {}) {
+    const entries: any[] = [];
+    let extraDataTracking = {};
+    for (let offset = 0; ; offset += 50) {
+        const response = await request(user, 'GET', path, undefined, { ...params, offset });
+        const batch = response.data?.[property];
+        if (!Array.isArray(batch)) throw new Error('DriveCentric returned an invalid paginated response.');
+        entries.push(...batch);
+        extraDataTracking = tracking(response);
+        if (batch.length < 50) return { entries, extraDataTracking };
+        if (offset >= 49950) throw new Error('DriveCentric pagination exceeded the supported result size. Narrow the search.');
+    }
+}
+
+function userId(entry) {
+    // The API exposes IDs through identifiers, not a top-level user.id.
+    const ids = (entry.identifiers || []).filter(identifier =>
+        ['crm', 'crmid'].includes(String(identifier.type).toLowerCase())
+        && GUID.test(identifier.value || '')).map(identifier => identifier.value.toLowerCase());
+    const unique = [...new Set(ids)];
+    if (unique.length !== 1) throw new Error('DriveCentric user has no unambiguous CRM GUID identifier.');
+    return guid(unique[0], 'CRM user ID');
+}
+
+async function getUserList({ user }) {
+    const { entries } = await pages(user, '/user/list', 'data', { showInactive: false });
+    return entries.map(entry => ({ id: userId(entry), name: [entry.firstName, entry.lastName].filter(Boolean).join(' '), email: entry.email || '' }));
+}
+
+async function getManagedAuthOptions({ fieldConst, accountValues }) {
+    if (fieldConst !== 'crmUserId' || !accountValues?.storeId) return [];
+    const users = await getUserList({ user: { platformAdditionalInfo: { storeId: accountValues.storeId } } });
+    return users.map(entry => ({ value: entry.id, label: entry.email ? `${entry.name} (${entry.email})` : entry.name }));
+}
+
+async function getUserInfo({ additionalInfo }) {
+    try {
+        const store = guid(additionalInfo?.storeId, 'Store ID');
+        const selectedId = guid(additionalInfo?.crmUserId, 'CRM user ID');
+        const user = { platformAdditionalInfo: { storeId: store } };
+        const { entries } = await pages(user, '/user/search', 'data', { crmId: selectedId, showInactive: false });
+        const entry = entries.find(item => userId(item) === selectedId);
+        if (!entry) throw new Error('The selected CRM user was not found in this store.');
+        return {
+            successful: true,
+            platformUserInfo: {
+                id: `${store}-${selectedId}-drivecentric`,
+                name: [entry.firstName, entry.lastName].filter(Boolean).join(' ') || entry.email || selectedId,
+                platformAdditionalInfo: { storeId: store, crmUserId: selectedId },
+                overridingApiKey: CONNECTED
+            },
+            returnMessage: feedback('Connected to DriveCentric.')
+        };
+    } catch (error) {
+        logger.warn('DriveCentric login failed', { status: error.response?.status });
+        return { successful: false, returnMessage: feedback('Could not connect to DriveCentric. Check the store ID, CRM user ID, partner credentials and API permissions.', 'warning') };
+    }
+}
+
+async function unAuthorize({ user }) {
+    user.accessToken = '';
+    user.refreshToken = '';
+    await user.save();
+    return { returnMessage: feedback('Logged out of DriveCentric.') };
+}
+
+function contact(entry, phoneNumber?) {
+    return {
+        id: guid(entry.id, 'CRM customer ID'),
+        name: [entry.firstName, entry.middleName, entry.lastName].filter(Boolean).join(' ') || entry.companyName || 'Customer',
+        phone: phoneNumber || entry.phones?.[0]?.value || '',
+        type: 'contact', organization: entry.companyName || '',
+        additionalInfo: { deals: entry.deal ? [entry.deal] : [], communicationPreference: entry.communicationPreference }
+    };
+}
+
+function phone(value) {
+    const parsed = parsePhoneNumber(String(value || '').trim(), { regionCode: 'US' });
+    if (!parsed.valid) throw new Error('A valid phone number is required.');
+    return parsed.number.e164;
+}
+
+async function searchContacts(user, params, phoneNumber?) {
+    const result = await pages(user, '/customers', 'customers', params);
+    return {
+        successful: true, matchedContactInfo: [...new Map(result.entries.map(entry => [entry.id, contact(entry, phoneNumber)])).values()],
+        extraDataTracking: result.extraDataTracking
+    };
+}
+
+async function findContact({ user, phoneNumber, isExtension }) {
+    if (isExtension) return { successful: true, matchedContactInfo: [] };
+    return searchContacts(user, { phone: phone(phoneNumber) }, phoneNumber);
+}
+
+async function findContactWithName({ user, name }) {
+    const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return { successful: true, matchedContactInfo: [] };
+    return searchContacts(user, { firstName: parts[0], ...(parts.length > 1 ? { lastName: parts.slice(1).join(' ') } : {}) });
+}
+
+async function createContact({ user, phoneNumber, newContactName }) {
+    const parts = String(newContactName || '').trim().split(/\s+/).filter(Boolean);
+    if (parts.length < 2) throw new Error('DriveCentric individual customers require a first and last name.');
+    const response = await request(user, 'POST', '/customers', { customer: {
+        customerType: 'Individual', firstName: parts[0], lastName: parts.slice(1).join(' '),
+        phones: [{ value: phone(phoneNumber), type: 'Mobile' }]
+    } });
+    return { contactInfo: contact(response.data?.customer), returnMessage: feedback('Customer created in DriveCentric.'), extraDataTracking: tracking(response) };
+}
+
+async function assignee({ user, additionalSubmission, hashedAccountId }) {
+    const ownId = () => guid(user.platformAdditionalInfo?.crmUserId, 'CRM user ID');
+    if (!additionalSubmission?.isAssignedToUser) return ownId();
+    if (additionalSubmission.adminAssignedUserToken) {
+        try {
+            const decoded = jwt.decodeJwt(additionalSubmission.adminAssignedUserToken);
+            const assigned = await UserModel.findByPk(decoded.id);
+            if (assigned?.platform === 'drivecentric' && storeId(assigned) === storeId(user)
+                && assigned.rcAccountId === user.rcAccountId) return guid(assigned.platformAdditionalInfo.crmUserId, 'Assigned CRM user ID');
+        } catch (_error) {
+            logger.warn('DriveCentric assigned user token could not be resolved; checking admin mapping.');
+        }
+    }
+    if (hashedAccountId) {
+        const config = await AdminConfigModel.findByPk(hashedAccountId);
+        const mapping = config?.userMappings?.find(item => [item.rcExtensionId].flat().map(String)
+            .includes(String(additionalSubmission.adminAssignedUserRcId)));
+        if (mapping) return guid(mapping.crmUserId, 'Assigned CRM user ID');
+    }
+    throw new Error('No DriveCentric user mapping was found for the assigned RingCentral user.');
+}
+
+function callGuid(user, callLog) {
+    const identity = callLog.telephonySessionId || callLog.sessionId || callLog.id;
+    if (!identity) throw new Error('A stable RingCentral call/session ID is required.');
+    // Deterministic UUID in our connector namespace: all retries/workers reuse one GUID.
+    const hex = hash(['app-connect-drivecentric-call', apiBase(), storeId(user), user.rcAccountId, String(identity)]).slice(0, 32).split('');
+    hex[12] = '5';
+    hex[16] = ((parseInt(hex[16], 16) & 3) | 8).toString(16);
+    const value = hex.join('');
+    return `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`;
+}
+
+function recordId(user, kind, key) { return `drivecentric-${kind}-${hash([apiBase(), storeId(user), user.rcAccountId, key])}`; }
+
+async function snapshot(user, callId) {
+    const record = await CacheModel.findByPk(recordId(user, 'call', callId));
+    if (!record) throw new Error('DriveCentric call snapshot is unavailable. The Partner API has no call-read endpoint.');
+    return record.data;
+}
+
+async function saveSnapshot(user, data) {
+    await CacheModel.upsert({ id: recordId(user, 'call', data.body.callId), userId: user.id,
+        cacheKey: 'drivecentric-call', data, status: 'saved', expiry: null });
+}
+
+async function postOnce(user, kind, key, path, body) {
+    // Authentication failures happen before reserving a non-idempotent write.
+    await accessToken();
+    const id = recordId(user, kind, key);
+    const [record, created] = await CacheModel.findOrCreate({ where: { id }, defaults: {
+        userId: user.id, cacheKey: `drivecentric-${kind}`, status: 'pending', data: {}, expiry: null
+    } });
+    if (!created) {
+        if (record.status === 'saved') return { duplicate: true, headers: {} };
+        throw new Error(`A previous DriveCentric ${kind} submission is pending or its outcome is unknown. Reconcile it before retrying.`);
+    }
+    try {
+        const response = await request(user, 'POST', path, body);
+        await record.update({ status: 'saved' });
+        return response;
+    } catch (error) {
+        // Explicit rejections can be retried; timeouts/5xx may have created a record.
+        const status = error.response?.status;
+        if (status >= 400 && status < 500 && status !== 408) await record.destroy();
+        throw error;
+    }
+}
+
+function resultType(result) {
+    if (CALL_RESULTS.includes(result)) return result;
+    return ({ 'Call connected': 'PhoneConversation', Accepted: 'PhoneConversation', Connected: 'PhoneConversation',
+        'Missed': 'PhoneNoAnswer', 'No Answer': 'PhoneNoAnswer', 'Voicemail': 'PhoneLeftVoicemail',
+        'Wrong Number': 'BadPhoneNumber' })[result] || 'Other';
+}
+
+function direction(value) {
+    const normalized = String(value || '').toLowerCase();
+    if (!['inbound', 'outbound'].includes(normalized)) throw new Error('Call/message direction must be Inbound or Outbound.');
+    return normalized;
+}
+
+function durationSeconds(value) {
+    const duration = Number(value);
+    if (!Number.isFinite(duration) || duration < 0) throw new Error('Call duration must be a non-negative number of seconds.');
+    return duration;
+}
+
+function enabled(user, id) { return user.userSettings?.[id]?.value ?? true; }
+
+async function writeCall(user, data) {
+    const response = await request(user, 'POST', '/telephony/save-call-update', data.body);
+    await saveSnapshot(user, data);
+    let returnMessage = feedback('Call logged in DriveCentric.');
+    if (data.body.summary) {
+        try {
+            await postOnce(user, 'note', [data.body.callId, hash(data.body.summary)],
+                `/customers/${data.body.crmCustomerId}/note`, { pinned: false, description: data.body.summary });
+        } catch (error) {
+            logger.warn('DriveCentric timeline note was not confirmed', { status: error.response?.status });
+            returnMessage = feedback('Call saved, but its customer timeline note was not confirmed. Check the timeline before retrying.', 'warning');
+        }
+    }
+    return { logId: data.body.callId, updatedNote: data.body.summary, returnMessage, extraDataTracking: tracking(response) };
+}
+
+async function createCallLog(params) {
+    const { user, callLog, contactInfo, composedLogDetails, note, aiNote, transcript, ringSenseTranscript } = params;
+    const summary = composedLogDetails || [note, enabled(user, 'addCallLogAiNote') ? aiNote : ''].filter(Boolean).join('\n');
+    const data = {
+        body: {
+            callId: callGuid(user, callLog), crmCustomerId: guid(contactInfo.id, 'CRM customer ID'),
+            crmUserId: await assignee(params), sourcePhoneNumber: phone(callLog.from?.phoneNumber),
+            destinationPhoneNumber: phone(callLog.to?.phoneNumber), direction: direction(callLog.direction),
+            status: 'CallCompleted', startTime: new Date(callLog.startTime).toISOString(),
+            duration: durationSeconds(callLog.duration ?? 0), callResult: resultType(params.additionalSubmission?.callResult || callLog.result),
+            summary,
+            transcript: enabled(user, 'addCallLogTranscript') ? (transcript || (enabled(user, 'addCallLogRingSenseRecordingTranscript') ? ringSenseTranscript : '') || '') : ''
+        },
+        note: note || '', contactName: contactInfo.name || '', subject: `${callLog.direction} call`
+    };
+    return writeCall(user, data);
+}
+
+async function getCallLog({ user, callLogId }) {
+    const data = await snapshot(user, guid(callLogId, 'Call ID'));
+    return { callLogInfo: { subject: data.subject, note: data.note, fullBody: data.body.summary,
+        fullLogResponse: data, contactName: data.contactName, dispositions: { callResult: data.body.callResult } } };
+}
+
+async function updateCallLog(params) {
+    const { user, existingCallLog, composedLogDetails, duration, startTime, note, subject, transcript,
+        ringSenseTranscript, recordingDownloadLink, additionalSubmission } = params;
+    const callId = guid(existingCallLog.thirdPartyLogId, 'Call ID');
+    // Read our own snapshot even if a caller provides existingCallLogDetails.
+    const saved = await snapshot(user, callId);
+    const data = { ...saved, body: { ...saved.body } };
+    // Signed download URLs are transient. Only a newly supplied URL announces
+    // recording availability; later note/disposition edits must not re-fetch it.
+    data.body.status = 'CallCompleted';
+    delete data.body.recordingUrl;
+    if (composedLogDetails !== undefined) data.body.summary = composedLogDetails;
+    else if (note !== undefined) data.body.summary = note;
+    if (note !== undefined) data.note = note;
+    if (subject !== undefined) data.subject = subject;
+    if (duration !== undefined) data.body.duration = durationSeconds(duration);
+    if (startTime !== undefined) data.body.startTime = new Date(startTime).toISOString();
+    if (params.result !== undefined || additionalSubmission?.callResult) data.body.callResult = resultType(additionalSubmission?.callResult || params.result);
+    if (additionalSubmission?.isAssignedToUser) data.body.crmUserId = await assignee(params);
+    if (transcript !== undefined && enabled(user, 'addCallLogTranscript')) data.body.transcript = transcript;
+    if (ringSenseTranscript !== undefined && enabled(user, 'addCallLogTranscript') && enabled(user, 'addCallLogRingSenseRecordingTranscript')) data.body.transcript = ringSenseTranscript;
+    // Only the raw download link is suitable; media-reader/player links are HTML.
+    if (recordingDownloadLink && enabled(user, 'addCallLogRecording')) {
+        const url = new URL(recordingDownloadLink);
+        if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Recording download URL must use HTTPS.');
+        data.body.recordingUrl = url.href;
+        data.body.status = 'RecordingAvailable';
+    }
+    return writeCall(user, data);
+}
+
+async function upsertCallDisposition({ user, existingCallLog, dispositions }) {
+    if (!CALL_RESULTS.includes(dispositions?.callResult)) throw new Error('Select a supported DriveCentric call result.');
+    return updateCallLog({ user, existingCallLog, additionalSubmission: { callResult: dispositions.callResult } });
+}
+
+async function createMessageLog(params) {
+    const { user, message, contactInfo, sharedSMSLogContent, recordingLink, faxDocLink, imageDownloadLink } = params;
+    if (sharedSMSLogContent || !message || recordingLink || faxDocLink || !['SMS', 'MMS'].includes(message.type || 'SMS')) {
+        throw new Error('DriveCentric supports individual SMS/MMS records. Shared conversation summaries, voicemail and fax message logging are not supported.');
+    }
+    if (!message.id) throw new Error('A stable RingCentral message ID is required for deduplication.');
+    if (message.to?.length !== 1) throw new Error('DriveCentric message logging requires exactly one recipient.');
+    const media = (message.attachments || []).filter(attachment => attachment.type === 'MmsAttachment');
+    if (media.length > 1 || media.some(attachment => !attachment.contentType?.startsWith('image/')) || (media.length && !imageDownloadLink)) {
+        throw new Error('DriveCentric MMS logging currently requires one image with a raw download URL.');
+    }
+    if (imageDownloadLink && new URL(imageDownloadLink).protocol !== 'https:') throw new Error('MMS download URL must use HTTPS.');
+    const body = {
+        messageId: String(message.id), crmCustomerId: guid(contactInfo.id, 'CRM customer ID'),
+        crmUserId: await assignee(params), sourcePhoneNumber: phone(message.from?.phoneNumber),
+        destinationPhoneNumber: phone(message.to[0]?.phoneNumber), direction: direction(message.direction),
+        body: message.subject || '', mediaUrls: imageDownloadLink ? [imageDownloadLink] : []
+    };
+    const response = await postOnce(user, 'message', [body.messageId, body.crmCustomerId], '/telephony/save-text-message', body);
+    return { logId: body.messageId, returnMessage: feedback('Message logged in DriveCentric.'), extraDataTracking: tracking(response) };
+}
+
+async function updateMessageLog(params) {
+    // DriveCentric stores individual messages; a new message in a conversation is another POST.
+    return createMessageLog(params);
+}
+
+async function setAgentLines({ user, entries }) {
+    if (!Array.isArray(entries) || !entries.length) throw new Error('At least one agent-line entry is required.');
+    const normalized = entries.map(entry => {
+        const agentLine = entry.agentLine == null ? '' : String(entry.agentLine).trim();
+        if (agentLine && !/^(?:1)?[2-9]\d{9}$/.test(agentLine)) throw new Error('Agent lines must contain 10 digits, or 11 digits beginning with 1.');
+        return { userId: guid(entry.userId, 'CRM user ID'), agentLine };
+    });
+    let successCount = 0;
+    const failures: any[] = [];
+    for (let offset = 0; offset < normalized.length; offset += 25) {
+        const response = await request(user, 'POST', '/telephony/agent-lines', { entries: normalized.slice(offset, offset + 25) });
+        successCount += response.data.successCount || 0;
+        failures.push(...(response.data.failures || []));
+    }
+    return { successful: failures.length === 0, successCount, failures };
+}
+
+module.exports = { getAuthType, getBasicAuth, getOauthInfo, getLogFormatType, getUserInfo, getUserList,
+    getManagedAuthOptions, unAuthorize, findContact, findContactWithName, createContact, createCallLog,
+    updateCallLog, getCallLog, upsertCallDisposition, createMessageLog, updateMessageLog, setAgentLines };
+
+export {};
