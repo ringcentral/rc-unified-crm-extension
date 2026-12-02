@@ -61,6 +61,19 @@ connectorRegistry.registerConnector('redtail', redtail);
 connectorRegistry.registerConnector('vinsolutions', vinsolutions);
 connectorRegistry.registerConnector('proxy', proxyConnector);
 
+const driveCentricPlatformId = process.env.DRIVECENTRIC_PLATFORM_ID?.trim();
+if (driveCentricPlatformId && driveCentricPlatformId !== 'drivecentric') {
+    if (driveCentricPlatformId === 'default' || connectorRegistry.isRegistered(driveCentricPlatformId)) {
+        throw new Error('DRIVECENTRIC_PLATFORM_ID must be a distinct connector identifier.');
+    }
+    connectorRegistry.registerConnector(driveCentricPlatformId, drivecentric, {
+        ...connectorManifest,
+        platforms: {
+            [driveCentricPlatformId]: { ...connectorManifest.platforms.drivecentric, name: driveCentricPlatformId }
+        }
+    });
+}
+
 // Create Express app with core functionality
 const app = createCoreApp();
 

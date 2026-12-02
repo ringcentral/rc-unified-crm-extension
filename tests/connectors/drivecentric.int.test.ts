@@ -158,9 +158,9 @@ describe('DriveCentric Partner API v2 connector', () => {
         token();
         const customer = { id: customerId, firstName: 'John', lastName: 'Smith', companyName: 'Example',
             deal: { id: 'deal-1' }, communicationPreference: { text: false } };
-        api().get(`${prefix}/customers`).query(query({ phone: '+14155551234', offset: 0 }))
+        api().get(`${prefix}/customers`).query(query({ phone: '4155551234', offset: 0 }))
             .reply(200, { customers: Array(50).fill(customer) });
-        api().get(`${prefix}/customers`).query(query({ phone: '+14155551234', offset: 50 }))
+        api().get(`${prefix}/customers`).query(query({ phone: '4155551234', offset: 50 }))
             .reply(200, { customers: [customer] }, { 'x-ratelimit-remaining': '42' });
         const result = await drivecentric.findContact({ user, phoneNumber: '(415) 555-1234' });
         expect(result.matchedContactInfo).toHaveLength(1);
@@ -171,6 +171,7 @@ describe('DriveCentric Partner API v2 connector', () => {
 
     test('skips extensions and blank name searches', async () => {
         expect((await drivecentric.findContact({ user, phoneNumber: '101', isExtension: true })).matchedContactInfo).toEqual([]);
+        expect((await drivecentric.findContact({ user, phoneNumber: '101', isExtension: 'true' })).matchedContactInfo).toEqual([]);
         expect((await drivecentric.findContactWithName({ user, name: ' ' })).matchedContactInfo).toEqual([]);
         await expect(drivecentric.findContact({ user, phoneNumber: 'bad' })).rejects.toThrow('valid phone');
     });
@@ -185,10 +186,15 @@ describe('DriveCentric Partner API v2 connector', () => {
     test('creates an individual customer without a deal or consent changes', async () => {
         token();
         api().post(`${prefix}/customers`, { customer: { customerType: 'Individual', firstName: 'Mary', lastName: 'Smith',
-            phones: [{ value: '+14155551234', type: 'Mobile' }] } }).query(query())
+            phones: [{ value: '4155551234', type: 'Mobile' }] } }).query(query())
             .reply(201, { customer: { id: customerId, firstName: 'Mary', lastName: 'Smith', deal: null } });
-        expect((await drivecentric.createContact({ user, phoneNumber: '+14155551234', newContactName: 'Mary Smith' })).contactInfo.id).toBe(customerId);
+        expect((await drivecentric.createContact({ user, phoneNumber: '(415) 555-1234', newContactName: 'Mary Smith' })).contactInfo.id).toBe(customerId);
         await expect(drivecentric.createContact({ user, phoneNumber: '+14155551234', newContactName: 'Mary' })).rejects.toThrow('first and last name');
+    });
+
+    test('rejects numbers outside the +1 numbering plan before creating a customer', async () => {
+        await expect(drivecentric.createContact({ user, phoneNumber: '+442079460958', newContactName: 'Mary Smith' }))
+            .rejects.toThrow('10-digit North American phone number');
     });
 
     test('rejects malformed pagination instead of reporting no matches', async () => {
@@ -204,7 +210,7 @@ describe('DriveCentric Partner API v2 connector', () => {
         notes().reply(200, { noteId: 'note-1' });
         const result = await createCall({ note: 'Test note', composedLogDetails: '- Agent notes: Test note\n- Duration: 5 minutes', transcript: 'Transcript' });
         expect(body).toMatchObject({ crmCustomerId: customerId, crmUserId, direction: 'outbound',
-            sourcePhoneNumber: '+14155551234', destinationPhoneNumber: '+14155555678', status: 'CallCompleted',
+            sourcePhoneNumber: '4155551234', destinationPhoneNumber: '4155555678', status: 'CallCompleted',
             duration: 300, startTime: '2024-01-15T10:00:00.000Z', callResult: 'PhoneConversation', transcript: 'Transcript' });
         expect(result.logId).toMatch(/^[\da-f-]{36}$/);
         expect(await drivecentric.getCallLog({ user, callLogId: result.logId })).toMatchObject({ callLogInfo: {
@@ -227,7 +233,12 @@ describe('DriveCentric Partner API v2 connector', () => {
         token();
         calls().reply(200, {});
         const created = await createCall();
+        const saved = await CacheModel.findOne({ where: { userId: user.id, cacheKey: 'drivecentric-call' } });
+        await saved.update({ data: { ...saved.data, body: {
+            ...saved.data.body, sourcePhoneNumber: '+14155551234', destinationPhoneNumber: '+14155555678'
+        } } });
         calls(body => body.callId === created.logId && body.status === 'RecordingAvailable'
+            && body.sourcePhoneNumber === '4155551234' && body.destinationPhoneNumber === '4155555678'
             && body.crmCustomerId === customerId && body.recordingUrl === 'https://media.example/audio.mp3?signature=temporary'
             && body.summary === 'Updated summary' && body.duration === 42).reply(200, {});
         notes().reply(200, {});
@@ -274,6 +285,17 @@ describe('DriveCentric Partner API v2 connector', () => {
         await expect(createCall({ callLog: createMockCallLog({ direction: 'invalid' }) })).rejects.toThrow('direction');
         await expect(createCall({ callLog: createMockCallLog({ duration: -1 }) })).rejects.toThrow('non-negative');
         await expect(createCall({ callLog: {} })).rejects.toThrow('stable RingCentral');
+    });
+
+    test('does not submit a call whose source is missing or ambiguous', async () => {
+        const callLog = createMockCallLog({ from: { extensionNumber: '101' } });
+        const firstLeg = { direction: callLog.direction, from: { phoneNumber: '+14155551234' }, to: callLog.to };
+        const secondLeg = { ...firstLeg, from: { phoneNumber: '+14155550001' } };
+        for (const legs of [[], [firstLeg, secondLeg]]) {
+            const result = await createCall({ callLog: { ...callLog, legs } });
+            expect(result.logId).toBeUndefined();
+            expect(result.returnMessage).toMatchObject({ messageType: 'warning', message: expect.stringContaining('source') });
+        }
     });
 
     test('resolves assigned CRM users from admin mappings', async () => {
