@@ -125,7 +125,7 @@ async function getManagedAuthOptions({ fieldConst, accountValues }) {
     return users.map(entry => ({ value: entry.id, label: entry.email ? `${entry.name} (${entry.email})` : entry.name }));
 }
 
-async function getUserInfo({ additionalInfo }) {
+async function getUserInfo({ additionalInfo, platform = 'drivecentric' }) {
     try {
         const store = guid(additionalInfo?.storeId, 'Store ID');
         const selectedId = guid(additionalInfo?.crmUserId, 'CRM user ID');
@@ -136,7 +136,7 @@ async function getUserInfo({ additionalInfo }) {
         return {
             successful: true,
             platformUserInfo: {
-                id: `${store}-${selectedId}-drivecentric`,
+                id: `${store}-${selectedId}-${platform}`,
                 name: [entry.firstName, entry.lastName].filter(Boolean).join(' ') || entry.email || selectedId,
                 platformAdditionalInfo: { storeId: store, crmUserId: selectedId },
                 overridingApiKey: CONNECTED
@@ -166,10 +166,21 @@ function contact(entry, phoneNumber?) {
     };
 }
 
-function phone(value) {
-    const parsed = parsePhoneNumber(String(value || '').trim(), { regionCode: 'US' });
+function parsePhone(value) {
+    return parsePhoneNumber(String(value || '').trim(), { regionCode: 'US' });
+}
+
+function phone(value, format: 'e164' | 'significant' = 'e164') {
+    const parsed = parsePhone(value);
     if (!parsed.valid) throw new Error('A valid phone number is required.');
-    return parsed.number.e164;
+    return parsed.number[format];
+}
+
+function tenDigitPhone(value) {
+    const parsed = parsePhone(value);
+    if (parsed.valid && parsed.countryCode === 1 && /^\d{10}$/.test(parsed.number.significant)) {
+        return parsed.number.significant;
+    }
 }
 
 async function searchContacts(user, params, phoneNumber?) {
@@ -181,8 +192,14 @@ async function searchContacts(user, params, phoneNumber?) {
 }
 
 async function findContact({ user, phoneNumber, isExtension }) {
-    if (isExtension) return { successful: true, matchedContactInfo: [] };
-    return searchContacts(user, { phone: phone(phoneNumber) }, phoneNumber);
+    console.log({user,phoneNumber, isExtension});
+    if (isExtension === true || isExtension === 'true') return { successful: true, matchedContactInfo: [] };
+    const result = await searchContacts(user, { phone: phone(phoneNumber, 'significant') }, phoneNumber);
+    if (result.matchedContactInfo.length > 0) return result;
+    return {
+        ...result,
+        matchedContactInfo: [{ id: 'createNewContact', name: 'Create new contact...', isNewContact: true }]
+    };
 }
 
 async function findContactWithName({ user, name }) {
@@ -194,9 +211,11 @@ async function findContactWithName({ user, name }) {
 async function createContact({ user, phoneNumber, newContactName }) {
     const parts = String(newContactName || '').trim().split(/\s+/).filter(Boolean);
     if (parts.length < 2) throw new Error('DriveCentric individual customers require a first and last name.');
+    const customerPhoneNumber = tenDigitPhone(phoneNumber);
+    if (!customerPhoneNumber) throw new Error('DriveCentric customer creation requires a 10-digit North American phone number.');
     const response = await request(user, 'POST', '/customers', { customer: {
         customerType: 'Individual', firstName: parts[0], lastName: parts.slice(1).join(' '),
-        phones: [{ value: phone(phoneNumber), type: 'Mobile' }]
+        phones: [{ value: customerPhoneNumber, type: 'Mobile' }]
     } });
     return { contactInfo: contact(response.data?.customer), returnMessage: feedback('Customer created in DriveCentric.'), extraDataTracking: tracking(response) };
 }
@@ -208,7 +227,7 @@ async function assignee({ user, additionalSubmission, hashedAccountId }) {
         try {
             const decoded = jwt.decodeJwt(additionalSubmission.adminAssignedUserToken);
             const assigned = await UserModel.findByPk(decoded.id);
-            if (assigned?.platform === 'drivecentric' && storeId(assigned) === storeId(user)
+            if (assigned && assigned.platform === user.platform && storeId(assigned) === storeId(user)
                 && assigned.rcAccountId === user.rcAccountId) return guid(assigned.platformAdditionalInfo.crmUserId, 'Assigned CRM user ID');
         } catch (_error) {
             logger.warn('DriveCentric assigned user token could not be resolved; checking admin mapping.');
@@ -283,6 +302,19 @@ function direction(value) {
     return normalized;
 }
 
+function callLegPhone(legs, side: 'from' | 'to', callDirection: string, oppositeNumber: string | undefined) {
+    if (!oppositeNumber || !Array.isArray(legs)) return;
+    const oppositeSide = side === 'from' ? 'to' : 'from';
+    const candidates = new Set<string>();
+    for (const leg of legs) {
+        if (String(leg?.direction ?? '').toLowerCase() !== callDirection
+            || tenDigitPhone(leg[oppositeSide]?.phoneNumber) !== oppositeNumber) continue;
+        const number = tenDigitPhone(leg[side]?.phoneNumber);
+        if (number) candidates.add(number);
+    }
+    if (candidates.size === 1) return candidates.values().next().value;
+}
+
 function durationSeconds(value) {
     const duration = Number(value);
     if (!Number.isFinite(duration) || duration < 0) throw new Error('Call duration must be a non-negative number of seconds.');
@@ -297,8 +329,8 @@ async function writeCall(user, data) {
     let returnMessage = feedback('Call logged in DriveCentric.');
     if (data.body.summary) {
         try {
-            await postOnce(user, 'note', [data.body.callId, hash(data.body.summary)],
-                `/customers/${data.body.crmCustomerId}/note`, { pinned: false, description: data.body.summary });
+           const response = await postOnce(user, 'note', [data.body.callId, hash(data.body.summary)],
+                `/customers/${data.body.crmCustomerId}/note`, { pinned: false, description: data.body.summary });   
         } catch (error) {
             logger.warn('DriveCentric timeline note was not confirmed', { status: error.response?.status });
             returnMessage = feedback('Call saved, but its customer timeline note was not confirmed. Check the timeline before retrying.', 'warning');
@@ -309,12 +341,22 @@ async function writeCall(user, data) {
 
 async function createCallLog(params) {
     const { user, callLog, contactInfo, composedLogDetails, note, aiNote, transcript, ringSenseTranscript } = params;
+    const callId = callGuid(user, callLog);
+    const callDirection = direction(callLog.direction);
+    const fromNumber = tenDigitPhone(callLog.to?.phoneNumber);
+    const toNumber = tenDigitPhone(callLog.to?.phoneNumber);
+    const sourcePhoneNumber = fromNumber ?? callLegPhone(callLog.legs, 'from', callDirection, toNumber);
+    const destinationPhoneNumber = toNumber ?? callLegPhone(callLog.legs, 'to', callDirection, fromNumber);
+    if (!sourcePhoneNumber || !destinationPhoneNumber) {
+        const missing = !sourcePhoneNumber && !destinationPhoneNumber ? 'source and destination'
+            : !sourcePhoneNumber ? 'source' : 'destination';
+        return { returnMessage: feedback(`DriveCentric requires 10-digit phone numbers. Check the ${missing} in the RingCentral call record.`, 'warning') };
+    }
     const summary = composedLogDetails || [note, enabled(user, 'addCallLogAiNote') ? aiNote : ''].filter(Boolean).join('\n');
     const data = {
         body: {
-            callId: callGuid(user, callLog), crmCustomerId: guid(contactInfo.id, 'CRM customer ID'),
-            crmUserId: await assignee(params), sourcePhoneNumber: phone(callLog.from?.phoneNumber),
-            destinationPhoneNumber: phone(callLog.to?.phoneNumber), direction: direction(callLog.direction),
+            callId, crmCustomerId: guid(contactInfo.id, 'CRM customer ID'),
+            crmUserId: await assignee(params), sourcePhoneNumber, destinationPhoneNumber, direction: callDirection,
             status: 'CallCompleted', startTime: new Date(callLog.startTime).toISOString(),
             duration: durationSeconds(callLog.duration ?? 0), callResult: resultType(params.additionalSubmission?.callResult || callLog.result),
             summary,
@@ -337,7 +379,12 @@ async function updateCallLog(params) {
     const callId = guid(existingCallLog.thirdPartyLogId, 'Call ID');
     // Read our own snapshot even if a caller provides existingCallLogDetails.
     const saved = await snapshot(user, callId);
-    const data = { ...saved, body: { ...saved.body } };
+    const sourcePhoneNumber = tenDigitPhone(saved.body.sourcePhoneNumber);
+    const destinationPhoneNumber = tenDigitPhone(saved.body.destinationPhoneNumber);
+    if (!sourcePhoneNumber || !destinationPhoneNumber) {
+        throw new Error('DriveCentric requires valid 10-digit phone numbers for both parties on the saved call.');
+    }
+    const data = { ...saved, body: { ...saved.body, sourcePhoneNumber, destinationPhoneNumber } };
     // Signed download URLs are transient. Only a newly supplied URL announces
     // recording availability; later note/disposition edits must not re-fetch it.
     data.body.status = 'CallCompleted';
@@ -368,6 +415,7 @@ async function upsertCallDisposition({ user, existingCallLog, dispositions }) {
 }
 
 async function createMessageLog(params) {
+    console.log({params});
     const { user, message, contactInfo, sharedSMSLogContent, recordingLink, faxDocLink, imageDownloadLink } = params;
     if (sharedSMSLogContent || !message || recordingLink || faxDocLink || !['SMS', 'MMS'].includes(message.type || 'SMS')) {
         throw new Error('DriveCentric supports individual SMS/MMS records. Shared conversation summaries, voicemail and fax message logging are not supported.');

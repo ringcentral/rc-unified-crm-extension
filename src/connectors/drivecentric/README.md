@@ -22,6 +22,11 @@ origin and separate production credentials from DriveCentric before changing
 environments. Only HTTPS API origins under `drivecentric.io` are accepted. The CRM
 hostname entered in the extension is never used as an API destination.
 
+To use a private Developer Console profile, set `DRIVECENTRIC_PLATFORM_ID` to
+the profile's complete Unique Identifier and restart the App Connect server. The
+server registers that identifier alongside `drivecentric`. Use the local server's
+active tunnel URL in the private profile.
+
 The extension uses App Connect's API-key setup form for the store GUID and selected
 CRM user GUID. Account-managed authentication shares the store ID and lets each
 user select a CRM employee from the paginated user list. The form does not request
@@ -57,8 +62,8 @@ requests explicitly include `api-version=2`.
 | --- | --- | --- | --- |
 | Authentication | `POST /api/authentication/token` | JSON `clientId`/`clientSecret`; response `idToken`, `tokenType`, `expiresInSeconds`. JWT lasts one hour; send `Authorization: Bearer {idToken}`. Environments and scopes are separate. | Server token cache, 60-second expiry buffer, concurrent exchange coalescing. |
 | Users | `GET /user/list`, `GET /user/search` | Active employee records include `identifiers` and `integrations` with entity/type/value. List is fixed at 50 per page; advance `offset`, not `limit`. Search accepts `crmId`, DMS ID, phone, email, names. | Login validation, dynamic auth choices, admin user mapping. CRM GUID comes from the CRM identifier, never a DMS identifier. |
-| Customer search | `GET /customers` | Phone/name/email/company/VIN search; at least one criterion required. Fixed 50-result pages. Returns customers, current open deal, and communication preferences. | Normalized phone and first/last-name search, pagination, duplicate removal. |
-| Customer create | `POST /customers` | `{ customer: ... }`; creates a contact without a deal. Individual customers need first and last names. Contact phone labels include Home, Mobile, Work. | Creates an Individual customer with Mobile phone; leaves subscriptions unchanged. |
+| Customer search | `GET /customers` | Phone/name/email/company/VIN search; at least one criterion required. Fixed 50-result pages. Returns customers, current open deal, and communication preferences. | Phone search uses digits without the country code. First/last-name search, pagination, duplicate removal. |
+| Customer create | `POST /customers` | `{ customer: ... }`; creates a contact without a deal. Individual customers need first and last names. Phone types are Undefined, Home, Mobile, and Work. Email is optional. | Creates an Individual customer with a 10-digit Mobile phone and omits email. |
 | Customer update | `POST /customers/{customerId}` | Omitted fields remain unchanged; explicit blank values clear them. Co-buyer/co-applicant data is not supported. | Documented for future use. |
 | Customer contact methods | `POST /customers/{customerId}/contact` | Add/remove typed emails and phones. Blank values remove a method; omitted fields are untouched. | Documented for future use. |
 | Communication subscriptions | `POST /customers/{customerId}/subscribe`, `POST /customers/{customerId}/unsubscribe` | Subscribe supports email/marketing/phone, with true meaning subscribe. Unsubscribe also supports text, with true meaning unsubscribe. Text opt-in is deliberately absent from subscribe and requires the supported consent flow. | No subscription writes. Logging a message does not change consent. |
@@ -68,7 +73,7 @@ requests explicitly include `api-version=2`.
 | Notes | `POST /customers/{customerId}/note` | `description`, optional `pinned`/`url`; returns `noteId`. Timeline attribution is the partner. A limited HTML subset/Markdown is accepted and sanitized. | Posts the composed call summary to the customer timeline in addition to the call record. |
 | Store hours | `GET /store-hours` | Date/modified filters and `nextPageToken`; response has UTC opening/closing times and `meta.nextPageUrl`. Requires certification-approved scope. | Documented for future use. |
 | Agent lines | `POST /telephony/agent-lines` | `{ entries: [{ userId, agentLine }] }`; 25 entries maximum. Ten digits, or eleven starting with 1. Blank clears. Check `successCount` and `failures`. | Explicit provisioning helper. |
-| Call logging | `POST /telephony/save-call-update` | Call GUID, source/destination, direction, start timestamp, duration seconds, status, summary/transcript, CRM customer/user GUIDs, call result. Deduplicates by call GUID. | Completed calls, later updates/dispositions, raw recording availability. |
+| Call logging | `POST /telephony/save-call-update` | Call GUID, 10-digit source and destination phone numbers, direction, start timestamp, duration seconds, status, summary/transcript, CRM customer/user GUIDs, call result. Deduplicates by call GUID. | Completed calls, later updates/dispositions, raw recording availability. |
 | Text logging | `POST /telephony/save-text-message` | Message ID, phone numbers, body/media URLs, direction, customer/user GUIDs. Every POST creates a record; message ID does not deduplicate. | One record per individual RingCentral message, with a durable deduplication ledger. |
 | Outbound requests | `POST /telephony/start-call`, `POST /telephony/send-text` | Routes the action through DriveCentric and its configured partner callback. Start-call returns a call GUID that must be reused. | Not invoked: RingCentral originates calls/texts and this connector logs them. |
 
@@ -84,6 +89,9 @@ requests explicitly include `api-version=2`.
   Identical timeline-note submissions for a call are deduplicated locally; edited
   summaries create a new timeline entry because the reference has no note-update
   endpoint. A note failure produces a warning while retaining the saved call ID.
+- If a call party is missing a usable number, the connector can recover it from a
+  RingCentral call leg that matches the direction and the other party's number.
+  The number must be unique across matching legs.
 - Recording attachment uses `RecordingAvailable` with exact casing and only
   `recordingDownloadLink`, which must provide HTTPS raw audio accessible without
   custom headers. Player/media-reader links remain in the composed summary, not
