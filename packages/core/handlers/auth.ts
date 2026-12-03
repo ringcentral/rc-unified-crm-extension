@@ -143,12 +143,19 @@ async function onOAuthCallback({ platform, hostname, tokenUrl, query, verifiedRc
                 hashedRcExtensionId,
                 proxyId
             }, verifiedRcAccountId ? ({ existingUser }) => {
+                // A verified RingCentral user who completed the CRM OAuth proves control of both
+                // identities, so the connection moves to their account instead of being refused.
+                // Without this, a legitimate account change (new RC account, trial -> paid, merged
+                // accounts) locks the user out, because the CRM user row survives a reinstall.
                 if (existingUser?.rcAccountId && existingUser.rcAccountId !== verifiedRcAccountId) {
-                    return {
-                        messageType: 'warning',
-                        message: 'This CRM connection belongs to another RingCentral account.'
-                    };
+                    logger.warn('CRM connection moved to another RingCentral account', {
+                        platform,
+                        crmUserId: platformUserInfo.id,
+                        previousHashedRcAccountId: getHashValue(existingUser.rcAccountId, process.env.HASH_KEY),
+                        newHashedRcAccountId: getHashValue(verifiedRcAccountId, process.env.HASH_KEY)
+                    });
                 }
+                return undefined;
             } : undefined);
             if (!saveResult.userInfo) return saveResult;
             userInfo = saveResult.userInfo;

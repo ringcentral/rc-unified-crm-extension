@@ -103,6 +103,8 @@ Connector code usually does not need to know whether credentials came from `getO
 
 For a browser callback to a trusted App Connect server, send the RingCentral access token in the `X-RC-Access-Token` header. Core uses the verified RingCentral identity for managed OAuth settings and account association. Without account proof, legacy clients can exchange a regular CRM authorization code using connector-level configuration. Account-level managed settings and account binding require verification.
 
+When a verified callback completes for a CRM user that is already bound to a different RingCentral account, the connection moves to the verified account and the previous account's access tokens are replaced. The move is logged with hashed account IDs. Completing the CRM authorization proves control of the CRM identity and the RingCentral token proves the new account, so no extra confirmation step is required. If two RingCentral accounts share one CRM login, each reconnect takes the connection from the other.
+
 ### Step 4: Implement the required interfaces
 
 Required interfaces:
