@@ -41,7 +41,53 @@ npm run deploy
 
 Test/beta deployment variants are available through scripts such as `build-test`, `deploy-test`, `build-test-beta`, and `deploy-test-beta`.
 
+For a deployment that uses `serverless-deploy-test/serverless.yml`, set `useDotenv: true`
+at the top level and put `OAUTH_TOKEN_ENCRYPTION_KEY` in the Git-ignored
+`serverless-deploy-test/.env.prod` file. The test service uses the Serverless stage
+named `prod`, which selects `.env.prod`. A value exported by the terminal or deployment
+job takes precedence. Keep the same key across redeploys of the same test database.
+Replacing it requires re-encrypting the credentials written with the original key.
+Apply this environment mapping to `app`, `clearExpiredCache`, `backfillCallLogAiNotes`,
+and `migrateOAuthTokenStorage` in the local test file.
+
+```yaml
+environment:
+  OAUTH_TOKEN_ENCRYPTION_KEY: ${env:OAUTH_TOKEN_ENCRYPTION_KEY}
+```
+
 Retain the production artifact's post-install lock and dependency inventory with its source revision and Node/npm versions for SCA and rollback. Root development locks are not committed, so an external scan job must resolve the current manifests or consume the generated, verified lock instead of reusing an old checkout snapshot. See [dependency verification](../operations/dependency-security-todo.md#verification).
+
+### Migrate existing OAuth tokens on the test instance
+
+Send OAuth traffic to the new server revision once it is ready. Older revisions expect
+plaintext credentials. New user token columns use `VARCHAR(3500)`. During table
+synchronization, PostgreSQL upgrades widen undersized legacy columns to `TEXT` and
+preserve existing columns with enough capacity. If `DISABLE_SYNC_DB_TABLE` is set,
+invoke the migration function before sending OAuth traffic so it can widen the columns.
+
+Invoke the `migrateOAuthTokenStorage` Lambda through AWS IAM. If your local test file
+needs the function declaration, add this entry under `functions`.
+
+```yaml
+migrateOAuthTokenStorage:
+  handler: lambda.migrateOAuthTokenStorage
+  environment:
+    OAUTH_TOKEN_ENCRYPTION_KEY: ${env:OAUTH_TOKEN_ENCRYPTION_KEY}
+```
+
+To migrate one user, pass only `{"userId":"8017"}` using the exact `users.id` stored
+in the database. Use the Lambda version that supports `userId`. A response with
+`scanned: 0` means that exact ID did not match a row. This invocation uses the
+existing schema and returns `nextAfterId: null`.
+
+For a table-wide migration, start with an event such as `{"table":"users"}` and repeat the invocation with the
+returned `nextAfterId` as `afterId` until `nextAfterId` is `null`. Run the same
+sequence for `adminConfigs` and `cache`.
+
+The response reports `scanned`, `updated`, and `nextAfterId`. A second pass through
+each table should report zero updated rows. Verify OAuth login, refresh, and disconnect
+and check stored values with a database-only identity. Restrict access to backups made
+before migration until they expire.
 
 ## Heroku Deployment
 
@@ -90,6 +136,7 @@ Common variables:
 | `APP_HOST` | Local host bind value for development. |
 | `PORT` | Local server port. |
 | `APP_SERVER_SECRET_KEY` | Shared secret used by the app server. |
+| `OAUTH_TOKEN_ENCRYPTION_KEY` | Dedicated key for encrypting stored OAuth credentials. Set it to 32 random bytes encoded as standard Base64. Use a different key for each environment and supply it through the deployment environment. |
 | `AC_DATABASE_URL` | Preferred App Connect Sequelize database URL. Use `sqlite:...` for SQLite or `postgres://...` / `postgresql://...` for Postgres. |
 | `DATABASE_URL` | Backward-compatible database URL. Used only when `AC_DATABASE_URL` is unset. |
 | `DATABASE_SSL` | Optional Postgres SSL override. When unset, localhost database hosts use SSL off and other Postgres hosts use SSL on. |

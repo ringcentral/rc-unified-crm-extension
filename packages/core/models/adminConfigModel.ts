@@ -1,3 +1,5 @@
+import { tokenFieldAccessors } from './tokenStorageFields';
+
 const Sequelize = require('sequelize');
 const { sequelize: rawSequelize } = require('./sequelize');
 const sequelize = rawSequelize as any;
@@ -17,10 +19,12 @@ const AdminConfigModel = sequelize.define('adminConfigs', {
     type: Sequelize.JSON
   },
   adminAccessToken: {
-    type: Sequelize.STRING(512),
+    type: Sequelize.TEXT,
+    ...tokenFieldAccessors('adminConfigs', 'adminAccessToken'),
   },
   adminRefreshToken: {
-    type: Sequelize.STRING(512),
+    type: Sequelize.TEXT,
+    ...tokenFieldAccessors('adminConfigs', 'adminRefreshToken'),
   },
   adminTokenExpiry: {
     type: Sequelize.DATE

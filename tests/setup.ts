@@ -5,6 +5,8 @@ const { CacheModel } = require('@app-connect/core/models/cacheModel');
 const nock = require('nock');
 const axios = require('axios');
 
+process.env.OAUTH_TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');
+
 // Keep HTTP client behavior deterministic in tests by disabling env-level proxies.
 process.env.HTTP_PROXY = '';
 process.env.HTTPS_PROXY = '';

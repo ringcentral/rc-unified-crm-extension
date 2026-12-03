@@ -36,4 +36,35 @@ exports.clearExpiredCache = async () => {
     };
 };
 
+exports.migrateOAuthTokenStorage = async (event?: { table?: string; afterId?: string; userId?: string }) => {
+    const { table, afterId, userId } = event ?? {};
+    const singleUser = userId !== undefined;
+    if (singleUser) {
+        if (typeof userId !== 'string' || !userId.trim() || table !== undefined || afterId !== undefined) {
+            throw new Error('To migrate one user, pass the exact userId by itself');
+        }
+    } else {
+        if (table !== 'users' && table !== 'adminConfigs' && table !== 'cache') {
+            throw new Error('Choose an OAuth token migration table: users, adminConfigs, or cache');
+        }
+        if (afterId !== undefined && typeof afterId !== 'string') {
+            throw new Error('OAuth token migration afterId must be a string');
+        }
+    }
+
+    const { assertTokenEncryptionKeyConfigured } = require('@app-connect/core/lib/tokenEncryption');
+    const { migrateOAuthTokenSchema, migrateOAuthTokenBatch } = require('@app-connect/core/lib/migrateOAuthTokenStorage');
+    assertTokenEncryptionKeyConfigured();
+    try {
+        if (singleUser) {
+            return await migrateOAuthTokenBatch({ table: 'users', userId });
+        }
+        await migrateOAuthTokenSchema();
+        return await migrateOAuthTokenBatch({ table, afterId });
+    } catch {
+        // SQL errors can contain bound parameters or row data.
+        throw new Error('OAuth token storage migration failed');
+    }
+};
+
 export {};

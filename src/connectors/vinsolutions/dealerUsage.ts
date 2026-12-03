@@ -1,9 +1,10 @@
 import { cast, col, json, Op, where } from 'sequelize';
 import { AccountDataModel } from '@app-connect/core/models/accountDataModel';
+import { VINSOLUTIONS_CONNECTED } from '@app-connect/core/models/tokenStorageFields';
 import { UserModel } from '@app-connect/core/models/userModel';
 
 // Core requires accessToken to be set. VinSolutions credentials live in platformAdditionalInfo.
-export const CONNECTED_SENTINEL = 'vinsolutions-connected';
+export const CONNECTED_SENTINEL = VINSOLUTIONS_CONNECTED;
 
 const connectionScope = { rcAccountId: 'support', platformName: 'vinsolutions' };
 const connectionKeyPrefix = 'support-last-connected:';

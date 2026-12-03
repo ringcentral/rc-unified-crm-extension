@@ -27,10 +27,12 @@ async function run () {
   console.log('start deploy');
   const serverlessDeployCmd = resolve(projectPath, 'node_modules/.bin/sls deploy --force --verbose');
   console.log(`run cmd: ${serverlessDeployCmd}`)
-  const serverlessDeployRes = await execAsync(serverlessDeployCmd).catch((e) => console.log(e));
-  console.log(serverlessDeployRes);
+  await execAsync(serverlessDeployCmd);
 }
 
-run();
+run().catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});
 
 export {};

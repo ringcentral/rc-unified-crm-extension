@@ -17,6 +17,10 @@ and enabled for other hosts unless `DATABASE_SSL` is set.
 
 Stores CRM-authenticated users.
 
+New tables store `accessToken` and `refreshToken` in `VARCHAR(3500)` columns. PostgreSQL
+upgrades widen smaller legacy columns to `TEXT` and preserve columns that already have
+enough capacity.
+
 | Field | Notes |
 | --- | --- |
 | `id` | Primary key; effectively `{crmUserId}-{platform}` |
@@ -25,10 +29,10 @@ Stores CRM-authenticated users.
 | `timezoneName` | User timezone name when available |
 | `timezoneOffset` | Offset stored as a string |
 | `platform` | Connector platform name |
-| `accessToken` | OAuth access token or API key |
-| `refreshToken` | OAuth refresh token |
+| `accessToken` | OAuth access token or API key, encrypted at rest |
+| `refreshToken` | OAuth refresh token, encrypted at rest |
 | `tokenExpiry` | Access token expiry |
-| `platformAdditionalInfo` | Connector-specific metadata such as `proxyId` or token URL |
+| `platformAdditionalInfo` | Connector-specific metadata such as `proxyId` or token URL. Bullhorn REST tokens and VinSolutions access tokens are encrypted at rest. |
 | `hashedRcExtensionId` | Hashed RingCentral extension id |
 | `userSettings` | Per-user settings JSON |
 
@@ -69,8 +73,8 @@ Stores account-level admin configuration.
 | `id` | Hashed RingCentral account id |
 | `userSettings` | Account-level settings policy |
 | `customAdapter` | Obsolete field kept for compatibility |
-| `adminAccessToken` | RingCentral admin access token |
-| `adminRefreshToken` | RingCentral admin refresh token |
+| `adminAccessToken` | RingCentral admin access token, encrypted at rest |
+| `adminRefreshToken` | RingCentral admin refresh token, encrypted at rest |
 | `adminTokenExpiry` | Admin token expiry |
 | `userMappings` | JSON mapping between CRM users and RingCentral extensions: `{ crmUserId, rcExtensionId: string[], rcxAgentIds?: { [rcExtensionId]: string[] } }`. `rcxAgentIds` holds the RingCX agent IDs of each mapped extension, so a log that names only a RingCX agent (`additionalSubmission.adminAssignedUserRcxAgentId`) can still find its CRM user. `POST /admin/settings` replaces the array, but a mapping that omits an extension's `rcxAgentIds` entry keeps the agent IDs stored for that extension while it stays mapped (older extension and console builds never send them); an explicit `[]` for an extension, or `rcxAgentIds: null` for the whole mapping, clears them |
 

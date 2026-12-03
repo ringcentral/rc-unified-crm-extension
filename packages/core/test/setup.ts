@@ -1,6 +1,7 @@
 // Test setup for @app-connect/core package
 const path = require('path');
 require('dotenv').config({ path: path.resolve(__dirname, '../.env.test') });
+process.env.OAUTH_TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');
 
 // Set test timeout
 jest.setTimeout(30000);

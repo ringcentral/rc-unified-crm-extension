@@ -1019,6 +1019,47 @@ describe('Admin Handler', () => {
       });
     });
 
+    test.each([
+      { helper: 'getAdminReport', requests: ['getCallsAggregationData'] },
+      { helper: 'getUserReport', requests: ['getCallLogData', 'getSMSData'] }
+    ])('$helper saves rotated admin credentials and uses the new access token', async ({ helper, requests }) => {
+      const hashedAccountId = getHashValue('account', process.env.HASH_KEY);
+      await AdminConfigModel.create({
+        id: hashedAccountId,
+        adminAccessToken: 'expired-admin-token',
+        adminRefreshToken: 'previous-refresh-token',
+        adminTokenExpiry: new Date('2000-01-01T00:00:00Z')
+      });
+      const nextExpiry = new Date(Date.now() + 60 * 60 * 1000);
+      const refreshToken = jest.fn().mockResolvedValue({
+        access_token: 'new-admin-token',
+        refresh_token: 'rotated-refresh-token',
+        expire_time: nextExpiry
+      });
+      const client = {
+        refreshToken,
+        getCallsAggregationData: jest.fn().mockResolvedValue({ data: { records: [] } }),
+        getCallLogData: jest.fn().mockResolvedValue({ records: [] }),
+        getSMSData: jest.fn().mockResolvedValue({ records: [] })
+      };
+      RingCentral.mockImplementation(() => client);
+
+      await adminHandler[helper]({ rcAccountId: 'account', rcExtensionId: '101' });
+
+      expect(refreshToken).toHaveBeenCalledWith(expect.objectContaining({ refresh_token: 'previous-refresh-token' }));
+      for (const request of requests) {
+        expect(client[request]).toHaveBeenCalledWith(expect.objectContaining({
+          token: { access_token: 'new-admin-token', token_type: 'Bearer' }
+        }));
+      }
+      const persisted = await AdminConfigModel.findByPk(hashedAccountId);
+      expect(persisted).toMatchObject({
+        adminAccessToken: 'new-admin-token',
+        adminRefreshToken: 'rotated-refresh-token',
+        adminTokenExpiry: nextExpiry
+      });
+    });
+
     test('report helpers return empty data on missing env or provider errors', async () => {
       delete process.env.RINGCENTRAL_SERVER;
       await expect(adminHandler.getAdminReport({ rcAccountId: 'account' })).resolves.toEqual({

@@ -89,6 +89,8 @@ const { sequelize } = /** @type {any} */ (require('./models/sequelize'));
 const { runCallLogsSchemaMigration } = /** @type {any} */ (require('./lib/migrateCallLogsSchema'));
 const { migrateMessageLogsSchema } = /** @type {any} */ (require('./lib/migrateMessageLogsSchema'));
 const { migrateCallDownListSchema } = /** @type {any} */ (require('./lib/migrateCallDownListSchema'));
+const { migrateOAuthTokenSchema } = require('./lib/migrateOAuthTokenStorage');
+const { assertTokenEncryptionKeyConfigured } = require('./lib/tokenEncryption');
 const { handleDatabaseError } = /** @type {any} */ (require('./lib/errorHandler'));
 const { claimAuthSession, updateAuthSession } = require('./lib/authSession');
 const managedAuthCore = /** @type {any} */ (require('./handlers/managedAuth'));
@@ -139,6 +141,7 @@ async function initDB() {
         await MessageLogModel.sync();
         await migrateMessageLogsSchema(sequelize);
         await AdminConfigModel.sync();
+        await migrateOAuthTokenSchema(sequelize);
         await CacheModel.sync();
         await CallDownListModel.sync();
         await migrateCallDownListSchema(sequelize);
@@ -3938,6 +3941,7 @@ function createCoreMiddleware() {
 
 // Initialize core services
 async function initializeCore(options: any = {}) {
+    assertTokenEncryptionKeyConfigured();
     const {
         skipDatabaseInit = false,
         skipAnalyticsInit = false,

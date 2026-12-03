@@ -1,3 +1,5 @@
+import { tokenFieldAccessors, USER_TOKEN_STORAGE_LENGTH } from './tokenStorageFields';
+
 const Sequelize = require('sequelize');
 const { sequelize: rawSequelize } = require('./sequelize');
 const sequelize = rawSequelize as any;
@@ -26,16 +28,19 @@ const UserModel = sequelize.define('users', {
   },
   // in apiKey auth, accessToken will be API key
   accessToken: {
-    type: Sequelize.STRING(2500),
+    type: Sequelize.STRING(USER_TOKEN_STORAGE_LENGTH),
+    ...tokenFieldAccessors('users', 'accessToken'),
   },
   refreshToken: {
-    type: Sequelize.STRING(2500),
+    type: Sequelize.STRING(USER_TOKEN_STORAGE_LENGTH),
+    ...tokenFieldAccessors('users', 'refreshToken'),
   },
   tokenExpiry: {
     type: Sequelize.DATE
   },
   platformAdditionalInfo: {
-    type: Sequelize.JSON
+    type: Sequelize.JSON,
+    ...tokenFieldAccessors('users', 'platformAdditionalInfo'),
   },
   hashedRcExtensionId: {
     type: Sequelize.STRING,

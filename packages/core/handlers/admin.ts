@@ -180,7 +180,7 @@ async function getAdminReport({ rcAccountId, timezone, timeFrom, timeTo, groupBy
             redirectUri: `${process.env.APP_SERVER}/ringcentral/oauth/callback`
         });
         const hashedRcAccountId = getHashValue(rcAccountId, process.env.HASH_KEY);
-        let adminConfig = /** @type {any} */ (await AdminConfigModel.findByPk(hashedRcAccountId));
+        const adminConfig = /** @type {any} */ (await AdminConfigModel.findByPk(hashedRcAccountId));
         const isTokenExpired = adminConfig.adminTokenExpiry < new Date();
         if (isTokenExpired) {
             const { access_token, refresh_token, expire_time } = await rcSDK.refreshToken({
@@ -188,7 +188,7 @@ async function getAdminReport({ rcAccountId, timezone, timeFrom, timeTo, groupBy
                 expires_in: adminConfig.adminTokenExpiry,
                 refresh_token_expires_in: adminConfig.adminTokenExpiry
             });
-            adminConfig = await AdminConfigModel.update({ adminAccessToken: access_token, adminRefreshToken: refresh_token, adminTokenExpiry: expire_time }, { where: { id: hashedRcAccountId } });
+            await adminConfig.update({ adminAccessToken: access_token, adminRefreshToken: refresh_token, adminTokenExpiry: expire_time });
         }
         const callsAggregationData = await rcSDK.getCallsAggregationData({
             token: { access_token: adminConfig.adminAccessToken, token_type: 'Bearer' },
@@ -256,7 +256,7 @@ async function getUserReport({ rcAccountId, rcExtensionId, timezone, timeFrom, t
             redirectUri: `${process.env.APP_SERVER}/ringcentral/oauth/callback`
         });
         const hashedRcAccountId = getHashValue(rcAccountId, process.env.HASH_KEY);
-        let adminConfig = /** @type {any} */ (await AdminConfigModel.findByPk(hashedRcAccountId));
+        const adminConfig = /** @type {any} */ (await AdminConfigModel.findByPk(hashedRcAccountId));
         const isTokenExpired = adminConfig.adminTokenExpiry < new Date();
         if (isTokenExpired) {
             const { access_token, refresh_token, expire_time } = await rcSDK.refreshToken({
@@ -264,7 +264,7 @@ async function getUserReport({ rcAccountId, rcExtensionId, timezone, timeFrom, t
                 expires_in: adminConfig.adminTokenExpiry,
                 refresh_token_expires_in: adminConfig.adminTokenExpiry
             });
-            adminConfig = await AdminConfigModel.update({ adminAccessToken: access_token, adminRefreshToken: refresh_token, adminTokenExpiry: expire_time }, { where: { id: hashedRcAccountId } });
+            await adminConfig.update({ adminAccessToken: access_token, adminRefreshToken: refresh_token, adminTokenExpiry: expire_time });
         }
         const callLogData = await rcSDK.getCallLogData({
             extensionId: rcExtensionId,

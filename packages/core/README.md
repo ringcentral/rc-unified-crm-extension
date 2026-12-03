@@ -383,6 +383,7 @@ The core package uses the following environment variables:
 - `OVERRIDE_APP_SERVER` - Override app server URL in manifests
 - `HASH_KEY` - Key for hashing user information
 - `APP_SERVER_SECRET_KEY` - Server secret key
+- `OAUTH_TOKEN_ENCRYPTION_KEY` - Required dedicated key for stored OAuth tokens. Use 32 random bytes encoded as standard Base64.
 - `IS_PROD` - Production environment flag
 - `DYNAMODB_LOCALHOST` - Local DynamoDB endpoint for development, used for lock cache
 

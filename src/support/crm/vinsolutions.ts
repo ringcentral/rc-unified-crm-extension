@@ -3,6 +3,8 @@
 const url = require('url');
 const axios = /** @type {any} */ (require('axios'));
 const { CacheModel } = /** @type {any} */ (require('@app-connect/core/models/cacheModel'));
+const { decryptStoredCredential, encryptStoredCredential } = require('@app-connect/core/lib/tokenEncryption');
+const { VINSOLUTIONS_SUPPORT_TOKEN_CACHE_PREFIX, VINSOLUTIONS_SUPPORT_TOKEN_SCOPE } = require('@app-connect/core/models/tokenStorageFields');
 
 const API_BASE_URL = 'https://api.vinsolutions.com';
 const TOKEN_URI = 'https://authentication.vinsolutions.com/connect/token';
@@ -50,7 +52,7 @@ function getServiceConfig(service) {
  * @param {string} service
  */
 function getTokenCacheId(service) {
-    return `support-vinsolutions-${service}-token`;
+    return `${VINSOLUTIONS_SUPPORT_TOKEN_CACHE_PREFIX}${service}-token`;
 }
 
 /**
@@ -66,7 +68,7 @@ async function getAccessToken(service, { forceNew = false } = {}) {
     if (!forceNew) {
         const cached = await CacheModel.findByPk(cacheId);
         if (cached?.data?.accessToken && new Date(cached.expiry).getTime() - TOKEN_EXPIRY_BUFFER_MS > Date.now()) {
-            return cached.data.accessToken;
+            return decryptStoredCredential(cached.data.accessToken, VINSOLUTIONS_SUPPORT_TOKEN_SCOPE);
         }
     }
 
@@ -91,7 +93,7 @@ async function getAccessToken(service, { forceNew = false } = {}) {
         status: 'active',
         userId: 'support',
         cacheKey: `vinsolutions-${service}-token`,
-        data: { accessToken },
+        data: { accessToken: encryptStoredCredential(accessToken, VINSOLUTIONS_SUPPORT_TOKEN_SCOPE) },
         expiry,
     });
     return accessToken;

@@ -272,7 +272,12 @@ describe('Support console CRM routes', () => {
     expect(response.body.integrations[0].services).toEqual({ leadManagement: 'active', callTracking: 'active' });
     expect(nock.isDone()).toBe(true);
     const cached = await CacheModel.findByPk('support-vinsolutions-leadManagement-token');
-    expect(cached.data.accessToken).toBe('lm-token-2');
+    expect(cached.data.accessToken).toMatch(/^ac-token:v1:/);
+    mockDealers('lm-api-key', 'lm-token-2', [dealerA]);
+    mockDealers('ct-api-key', 'ct-token', [dealerA]);
+    const nextListing = await withStaff(api().get('/support/crm/vinsolutions/integrations'));
+    expect(nextListing.status).toBe(200);
+    expect(nock.isDone()).toBe(true);
   });
 
   test('keeps first-seen times and updates last-seen times on later listings', async () => {
