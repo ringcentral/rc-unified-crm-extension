@@ -252,6 +252,7 @@ describe('DriveCentric app-level lifecycle', () => {
         for (const { name, matches, selection } of [
             { name: 'new', matches: [], selection: 'createNewContact' },
             { name: 'single', matches: [customer], selection: undefined },
+            { name: 'returning-customer', matches: [customer], selection: customerId },
             { name: 'multiple', matches: [anotherCustomer, customer], selection: customerId },
             { name: 'found-by-name', matches: [anotherCustomer], selection: customerId }
         ]) {

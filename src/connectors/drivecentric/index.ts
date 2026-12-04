@@ -534,7 +534,7 @@ async function createCallLog(params) {
     const callDirection = direction(callLog.direction);
     const logPrefix = `[DriveCentric ${callDirection} call]`;
     logger.info(`${logPrefix} Preparing call log.`);
-    const fromNumber = tenDigitPhone(callLog.to?.phoneNumber);
+    const fromNumber = tenDigitPhone(callLog.from?.phoneNumber);
     const toNumber = tenDigitPhone(callLog.to?.phoneNumber);
     const sourcePhoneNumber = fromNumber ?? callLegPhone(callLog.legs, 'from', callDirection, toNumber);
     const destinationPhoneNumber = toNumber ?? callLegPhone(callLog.legs, 'to', callDirection, fromNumber);
