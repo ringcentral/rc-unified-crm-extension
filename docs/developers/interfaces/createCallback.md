@@ -45,16 +45,16 @@ async function createCallback({
 | `scheduledAt` | ISO-8601 callback time, or `null`. |
 | `lastCallAt` | `null` for a new call-back. |
 
-The callback object does not include a contact name or note. The client does not send those fields.
+The browser extension sends the note to App Connect. App Connect omits the contact name and note from the connector's `callback` object.
 
 ## Return
 
 | Field | Required | Description |
 | --- | --- | --- |
 | `thirdPartyId` | No | CRM record id. App Connect stores this on the call-back and passes it to `updateCallback`, `markCalledCallback`, and `deleteCallback`. |
-| `returnMessage` | No | UI feedback. |
+| `returnMessage` | No | Feedback that App Connect includes in the API response. |
 
-Return `{ successful: false, returnMessage }` or throw when the CRM write fails. App Connect keeps the local entry, does not store `thirdPartyId`, and shows `returnMessage`, or a generic warning when none is provided. The call-back request still succeeds.
+Return `{ successful: false, returnMessage }` or throw when the CRM write fails. App Connect saves the local entry with a null `thirdPartyId` and includes a warning in the successful API response. If the connector omits `returnMessage`, App Connect supplies a warning.
 
 ## Reference
 

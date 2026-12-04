@@ -38,15 +38,17 @@ async function updateCallback({
 
 `phoneNumber` is present on `callback` only when the current edit request sent it.
 
+The browser extension sends the note to App Connect. App Connect omits the contact name and note from the connector's `callback` and `previous` objects.
+
 Use `thirdPartyId` to find the CRM record. `callback.id` remains the App Connect id.
 
 ## Return
 
 | Field | Description |
 | --- | --- |
-| `returnMessage` | Optional UI feedback. |
+| `returnMessage` | Optional feedback that App Connect includes in the API response. |
 
-Return `{ successful: false, returnMessage }` or throw when the CRM write fails. App Connect keeps the local change and shows a warning. The call-back request still succeeds.
+Return `{ successful: false, returnMessage }` or throw when the CRM write fails. App Connect keeps the local edit and includes a warning in the successful API response.
 
 ## Reference
 
