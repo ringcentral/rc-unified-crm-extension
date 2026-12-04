@@ -277,6 +277,19 @@ describe('DriveCentric Partner API v2 connector', () => {
         await expect(drivecentric.upsertCallDisposition({ user, existingCallLog: {}, dispositions: { callResult: 'bad' } })).rejects.toThrow('supported');
     });
 
+    test('preserves the saved call result when a disposition has no result selection', async () => {
+        token();
+        calls(body => body.callResult === 'AppointmentSet').reply(200, {});
+        const { logId } = await createCall({ additionalSubmission: { callResult: 'AppointmentSet' } });
+        const existingCallLog = { thirdPartyLogId: logId };
+
+        for (const dispositions of [{ note: '' }, { callResult: null }, { callResult: '' }]) {
+            await expect(drivecentric.upsertCallDisposition({ user, existingCallLog, dispositions })).resolves.toEqual({ logId });
+        }
+        const { callLogInfo } = await drivecentric.getCallLog({ user, callLogId: logId });
+        expect(callLogInfo.dispositions.callResult).toBe('AppointmentSet');
+    });
+
     test('fails explicitly when the local call snapshot is unavailable', async () => {
         await expect(drivecentric.getCallLog({ user, callLogId: customerId })).rejects.toThrow('no call-read endpoint');
     });

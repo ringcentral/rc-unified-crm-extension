@@ -370,6 +370,7 @@ function createCoreRouter() {
                     ...(authType === 'apiKey' ? { getBasicAuth: !!platformModule.getBasicAuth } : {}),
                     getUserInfo: !!platformModule.getUserInfo,
                     createCallLog: !!platformModule.createCallLog,
+                    ...(typeof platformModule.canResolveCallLogContact === 'function' ? { canResolveCallLogContact: true } : {}),
                     updateCallLog: !!platformModule.updateCallLog,
                     getCallLog: !!platformModule.getCallLog,
                     createMessageLog: !!platformModule.createMessageLog,
@@ -2675,7 +2676,7 @@ function createCoreRouter() {
                 }
                 const { id: userId, platform } = decodedToken;
                 platformName = platform;
-                const { successful, logId, returnMessage, extraDataTracking, isRevokeUserSession } = await logCore.createCallLog({ jwtToken, platform, userId, incomingData: req.body, analyticsIdentity: { accountId: hashedAccountId, extensionId: hashedExtensionId, rcAccountIdRaw, rcExtensionIdRaw, userAgent, eventAddedVia }, hashedAccountId: hashedAccountId ?? util.getHashValue(req.body.logInfo?.accountId, process.env.HASH_KEY), isFromSSCL: userAgent === 'SSCL' });
+                const { successful, logId, contactId, returnMessage, extraDataTracking, isRevokeUserSession } = await logCore.createCallLog({ jwtToken, platform, userId, incomingData: req.body, hashedAccountId: hashedAccountId ?? util.getHashValue(req.body.logInfo?.accountId, process.env.HASH_KEY), isFromSSCL: userAgent === 'SSCL' });
                 if (isRevokeUserSession) {
                     sendCrmSessionRevokeResponse(res, tracer, { successful, returnMessage });
                     success = false;
@@ -2684,8 +2685,8 @@ function createCoreRouter() {
                     if (extraDataTracking) {
                         extraData = extraDataTracking;
                     }
-                    const response = { successful, logId, returnMessage } satisfies CallLogMutationResponse;
-                    res.status(200).json(wrapDebugResponse(tracer, response));
+                    const response = { successful, logId, ...(contactId ? { contactId } : {}), returnMessage } satisfies CallLogMutationResponse;
+                    res.status(200).send(wrapDebugResponse(tracer, response));
                     success = true;
                 }
             }

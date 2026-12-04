@@ -10,6 +10,7 @@ const { LOG_DETAILS_FORMAT_TYPE } = require('@app-connect/core/lib/constants');
 
 const CONNECTED = 'drivecentric-connected';
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const RECENT_CUSTOMER_TTL_MS = 10 * 60 * 1000;
 const CALL_RESULTS = ['Undefined', 'PhoneConversation', 'PhoneLeftVoicemail', 'PhoneLeftNoVoicemail',
     'AppointmentSet', 'PhoneNoAnswer', 'BadPhoneNumber', 'Other'];
 let token: { value: string; expires: number; key: string } | undefined;
@@ -192,10 +193,14 @@ async function searchContacts(user, params, phoneNumber?) {
 }
 
 async function findContact({ user, phoneNumber, isExtension }) {
-    console.log({user,phoneNumber, isExtension});
     if (isExtension === true || isExtension === 'true') return { successful: true, matchedContactInfo: [] };
+    logger.info('[DriveCentric contact lookup] Searching by phone.');
     const result = await searchContacts(user, { phone: phone(phoneNumber, 'significant') }, phoneNumber);
-    if (result.matchedContactInfo.length > 0) return result;
+    if (result.matchedContactInfo.length > 0) {
+        logger.info('[DriveCentric contact lookup] Found customer matches.');
+        return result;
+    }
+    logger.info('[DriveCentric contact lookup] No customer matched.');
     return {
         ...result,
         matchedContactInfo: [{ id: 'createNewContact', name: 'Create new contact...', isNewContact: true }]
@@ -217,7 +222,23 @@ async function createContact({ user, phoneNumber, newContactName }) {
         customerType: 'Individual', firstName: parts[0], lastName: parts.slice(1).join(' '),
         phones: [{ value: customerPhoneNumber, type: 'Mobile' }]
     } });
-    return { contactInfo: contact(response.data?.customer), returnMessage: feedback('Customer created in DriveCentric.'), extraDataTracking: tracking(response) };
+    const customer = response.data?.customer;
+    const contactInfo = contact(customer);
+    try {
+        await CacheModel.upsert({
+            id: recordId(user, 'recent-customer', [contactInfo.id, customerPhoneNumber]),
+            cacheKey: 'drivecentric-recent-customer', userId: user.id, status: 'saved',
+            expiry: new Date(Date.now() + RECENT_CUSTOMER_TTL_MS),
+            data: {
+                id: contactInfo.id, firstName: customer.firstName || parts[0],
+                lastName: customer.lastName || parts.slice(1).join(' '), customerType: customer.customerType || 'Individual',
+                middleName: customer.middleName, companyName: customer.companyName
+            }
+        });
+    } catch (error) {
+        logger.warn('Could not cache the recently created DriveCentric customer.', { message: error.name });
+    }
+    return { contactInfo, returnMessage: feedback('Customer created in DriveCentric.'), extraDataTracking: tracking(response) };
 }
 
 async function assignee({ user, additionalSubmission, hashedAccountId }) {
@@ -246,7 +267,11 @@ function callGuid(user, callLog) {
     const identity = callLog.telephonySessionId || callLog.sessionId || callLog.id;
     if (!identity) throw new Error('A stable RingCentral call/session ID is required.');
     // Deterministic UUID in our connector namespace: all retries/workers reuse one GUID.
-    const hex = hash(['app-connect-drivecentric-call', apiBase(), storeId(user), user.rcAccountId, String(identity)]).slice(0, 32).split('');
+    return scopedGuid(user, 'call', String(identity));
+}
+
+function scopedGuid(user, kind, identity) {
+    const hex = hash([`app-connect-drivecentric-${kind}`, apiBase(), storeId(user), user.rcAccountId, identity]).slice(0, 32).split('');
     hex[12] = '5';
     hex[16] = ((parseInt(hex[16], 16) & 3) | 8).toString(16);
     const value = hex.join('');
@@ -266,21 +291,26 @@ async function saveSnapshot(user, data) {
         cacheKey: 'drivecentric-call', data, status: 'saved', expiry: null });
 }
 
-async function postOnce(user, kind, key, path, body) {
+async function postOnce(user, kind, key, path, body, journal?: { pendingData?: object, readResponse: (data: any) => object }) {
     // Authentication failures happen before reserving a non-idempotent write.
     await accessToken();
     const id = recordId(user, kind, key);
     const [record, created] = await CacheModel.findOrCreate({ where: { id }, defaults: {
-        userId: user.id, cacheKey: `drivecentric-${kind}`, status: 'pending', data: {}, expiry: null
+        userId: user.id, cacheKey: `drivecentric-${kind}`, status: 'pending', data: journal?.pendingData ?? {}, expiry: null
     } });
     if (!created) {
-        if (record.status === 'saved') return { duplicate: true, headers: {} };
+        if (record.status === 'saved') return { duplicate: true, headers: {}, data: record.data };
         throw new Error(`A previous DriveCentric ${kind} submission is pending or its outcome is unknown. Reconcile it before retrying.`);
     }
     try {
         const response = await request(user, 'POST', path, body);
-        await record.update({ status: 'saved' });
-        return response;
+        if (!journal) {
+            await record.update({ status: 'saved' });
+            return response;
+        }
+        const data = journal.readResponse(response.data);
+        await record.update({ status: 'saved', data });
+        return { ...response, data };
     } catch (error) {
         // Explicit rejections can be retried; timeouts/5xx may have created a record.
         const status = error.response?.status;
@@ -300,6 +330,159 @@ function direction(value) {
     const normalized = String(value || '').toLowerCase();
     if (!['inbound', 'outbound'].includes(normalized)) throw new Error('Call/message direction must be Inbound or Outbound.');
     return normalized;
+}
+
+function canResolveCallLogContact({ callLog }) {
+    return String(callLog?.direction ?? '').toLowerCase() === 'inbound';
+}
+
+function identifier(entry, type: 'CrmId' | 'PartnerId') {
+    const values = new Set<string>((entry?.identifiers ?? [])
+        .filter(item => String(item?.type).toLowerCase() === type.toLowerCase())
+        .map(item => typeof item.value === 'string' ? item.value.trim() : '')
+        .filter(Boolean));
+    if (values.size > 1) throw new Error(`DriveCentric returned ambiguous ${type} values.`);
+    return values.values().next().value;
+}
+
+function inboundBuyerName(value, lookupPhone: string) {
+    const name = String(value ?? '').trim();
+    const parts = name && tenDigitPhone(name) !== lookupPhone ? name.split(/\s+/) : [];
+    return { firstName: parts[0] || 'Unknown', lastName: parts.slice(1).join(' ') || 'Caller' };
+}
+
+async function findSelectedInboundCustomer(user, customerId: string, sourcePhoneNumber: string, name?: string) {
+    // A successful create response can precede the customer appearing in search results.
+    const recent = await CacheModel.findByPk(recordId(user, 'recent-customer', [customerId, sourcePhoneNumber]));
+    if (recent?.status === 'saved' && new Date(recent.expiry).getTime() > Date.now()) {
+        logger.info('[DriveCentric inbound call] Reusing a recently created customer.');
+        return recent.data;
+    }
+
+    const [firstName, ...lastName] = String(name ?? '').trim().split(/\s+/);
+    if (!firstName || !lastName.length) return;
+    logger.info('[DriveCentric inbound call] Checking the selected customer by name.');
+    const { entries } = await pages(user, '/customers', 'customers', { firstName, lastName: lastName.join(' ') });
+    return entries.find(entry => typeof entry.id === 'string' && entry.id.toLowerCase() === customerId
+        && entry.phones?.some(phoneEntry => tenDigitPhone(phoneEntry.value) === sourcePhoneNumber));
+}
+
+async function resolveInboundDeal({ user, callLog, callId, contactInfo, sourcePhoneNumber }) {
+    const suppliedId = contactInfo?.id;
+    const chosenId = suppliedId && suppliedId !== '0' && suppliedId !== 'createNewContact'
+        ? guid(suppliedId, 'Selected CRM customer ID') : undefined;
+    const journal = await CacheModel.findByPk(recordId(user, 'inbound-deal', callId));
+    if (journal?.status === 'saved') {
+        if (chosenId && journal.data.crmCustomerId !== chosenId) {
+            logger.warn('[DriveCentric inbound call] Save stopped because this call is linked to a different customer.');
+            return { returnMessage: feedback('This call is already linked to a different DriveCentric customer.', 'warning') };
+        }
+        logger.info('[DriveCentric inbound call] Reusing the confirmed deal.');
+        return { ids: journal.data };
+    }
+
+    logger.info('[DriveCentric inbound call] Searching for the caller in DriveCentric.');
+    const { entries } = await pages(user, '/customers', 'customers', { phone: sourcePhoneNumber });
+    const matches = new Map(entries.map(entry => [guid(entry.id, 'CRM customer ID'), entry]));
+    const match = chosenId
+        ? matches.get(chosenId) ?? await findSelectedInboundCustomer(user, chosenId, sourcePhoneNumber, contactInfo.name)
+        : matches.size === 1 ? matches.values().next().value : undefined;
+    if (chosenId && !match) {
+        logger.warn('[DriveCentric inbound call] Save stopped because the selected customer could not be verified.');
+        return { returnMessage: feedback('The selected DriveCentric customer did not match the inbound number. Refresh the matches before logging.', 'warning') };
+    }
+    if (!chosenId && matches.size > 1) {
+        logger.info('[DriveCentric inbound call] Waiting for the rep to select a customer.');
+        return { returnMessage: feedback('Multiple DriveCentric customers match this number. Select the customer before logging.', 'warning') };
+    }
+
+    const crmCustomerId = match && guid(match.id, 'CRM customer ID');
+    const savedCustomer = crmCustomerId && await CacheModel.findByPk(recordId(user, 'customer-partner-id', crmCustomerId));
+    const customerPartnerId = savedCustomer?.data?.customerPartnerId || identifier(match, 'PartnerId')
+        || scopedGuid(user, 'customer', crmCustomerId ? ['crm', crmCustomerId] : ['phone', sourcePhoneNumber]);
+    const dealPartnerId = scopedGuid(user, 'inbound-deal', callId);
+    const buyer = {
+        identifiers: [{ type: 'PartnerId', value: customerPartnerId }],
+        isPrimaryBuyer: true
+    };
+    if (crmCustomerId) buyer.identifiers.push({ type: 'CrmId', value: crmCustomerId });
+    const firstName = match?.firstName?.trim();
+    const lastName = match?.lastName?.trim();
+    if (match && (!firstName || !lastName)) {
+        logger.warn('[DriveCentric inbound call] Save stopped because the buyer name is incomplete.');
+        return { returnMessage: feedback('Complete the existing buyer’s first and last name in DriveCentric before logging this call.', 'warning') };
+    }
+    const customer = match ? {
+        ...buyer, type: match.customerType === 'Company' || (!match.customerType && match.companyName) ? 'Company' : 'Individual',
+        firstName, lastName,
+        ...(match.middleName ? { middleName: match.middleName } : {}),
+        ...(match.companyName ? { companyName: match.companyName } : {})
+    } : {
+        ...buyer, type: 'Individual',
+        ...inboundBuyerName(contactInfo?.name || callLog.from?.name, sourcePhoneNumber),
+        phones: [{ type: 'Mobile', value: sourcePhoneNumber }]
+    };
+    logger.info(match
+        ? '[DriveCentric inbound call] Upserting a lead for the matched customer.'
+        : '[DriveCentric inbound call] Upserting a new customer and lead.');
+    const response = await postOnce(user, 'inbound-deal', callId, '/deal/upsert', { deal: {
+        identifiers: [{ type: 'PartnerId', value: dealPartnerId }],
+        source: { type: 'Phone', description: 'RingCentral inbound call' },
+        stage: 'Lead', customers: [customer]
+    } }, {
+        pendingData: { customerPartnerId, dealPartnerId, crmCustomerId },
+        readResponse(data) {
+            const customers = data?.deal?.customers ?? [];
+            const buyer = customers.find(entry => identifier(entry, 'PartnerId') === customerPartnerId)
+                ?? (customers.length === 1 && !identifier(customers[0], 'PartnerId') ? customers[0] : undefined);
+            const resolvedCustomerId = guid(identifier(buyer, 'CrmId'), 'Returned CRM customer ID');
+            if (crmCustomerId && resolvedCustomerId !== crmCustomerId) {
+                throw new Error('DriveCentric deal upsert returned a different customer CRM ID.');
+            }
+            return {
+                crmCustomerId: resolvedCustomerId, customerPartnerId, dealPartnerId,
+                crmDealId: guid(identifier(data?.deal, 'CrmId'), 'Returned CRM deal ID')
+            };
+        }
+    });
+    if (chosenId && response.data.crmCustomerId !== chosenId) {
+        logger.warn('[DriveCentric inbound call] Save stopped because this call is linked to a different customer.');
+        return { returnMessage: feedback('This call is already linked to a different DriveCentric customer.', 'warning') };
+    }
+    logger.info(response.duplicate
+        ? '[DriveCentric inbound call] Reusing the confirmed deal.'
+        : '[DriveCentric inbound call] Deal upsert confirmed.');
+    return { ids: response.data };
+}
+
+async function pinInboundCall({ user, callLog, callId, crmUserId, ids, summary }) {
+    await CacheModel.findOrCreate({ where: { id: recordId(user, 'customer-partner-id', ids.crmCustomerId) }, defaults: {
+        userId: user.id, cacheKey: 'drivecentric-customer-partner-id', status: 'saved', expiry: null,
+        data: { crmCustomerId: ids.crmCustomerId, customerPartnerId: ids.customerPartnerId }
+    } });
+    logger.info('[DriveCentric inbound call] Customer ID mapping ready.');
+    const references = [
+        `RingCentral call ID: ${callLog.id || callLog.sessionId || callLog.telephonySessionId}`,
+        ...(callLog.sessionId ? [`RingCentral session ID: ${callLog.sessionId}`] : []),
+        ...(callLog.telephonySessionId ? [`RingCentral telephony session ID: ${callLog.telephonySessionId}`] : []),
+        `DriveCentric call ID: ${callId}`, `DriveCentric user CRM ID: ${crmUserId}`,
+        `DriveCentric customer CRM ID: ${ids.crmCustomerId}`, `DriveCentric deal CRM ID: ${ids.crmDealId}`,
+        `Customer Partner ID: ${ids.customerPartnerId}`, `Deal Partner ID: ${ids.dealPartnerId}`
+    ].join('\n');
+    logger.info('[DriveCentric inbound call] Ensuring the customer cross-reference note is pinned.');
+    const response = await postOnce(user, 'inbound-note', callId, `/customers/${ids.crmCustomerId}/note`, {
+        pinned: true, description: summary ? `${references}\n\n${summary}` : references
+    }, {
+        pendingData: { crmCustomerId: ids.crmCustomerId, callId },
+        readResponse(data) {
+            if (typeof data?.noteId !== 'string' || !data.noteId.trim()) throw new Error('DriveCentric did not return a pinned note ID.');
+            return { noteId: data.noteId };
+        }
+    });
+    logger.info(response.duplicate
+        ? '[DriveCentric inbound call] Reusing the confirmed pinned note.'
+        : '[DriveCentric inbound call] Pinned note confirmed.');
+    return response.data.noteId;
 }
 
 function callLegPhone(legs, side: 'from' | 'to', callDirection: string, oppositeNumber: string | undefined) {
@@ -323,16 +506,22 @@ function durationSeconds(value) {
 
 function enabled(user, id) { return user.userSettings?.[id]?.value ?? true; }
 
-async function writeCall(user, data) {
+async function writeCall(user, data, writeSummaryNote = true) {
+    const logPrefix = `[DriveCentric ${data.body.direction} call]`;
+    logger.info(`${logPrefix} Sending call update to DriveCentric.`);
     const response = await request(user, 'POST', '/telephony/save-call-update', data.body);
+    logger.info(`${logPrefix} DriveCentric accepted the call update.`);
     await saveSnapshot(user, data);
+    logger.info(`${logPrefix} Call snapshot saved in App Connect.`);
     let returnMessage = feedback('Call logged in DriveCentric.');
-    if (data.body.summary) {
+    if (writeSummaryNote && data.body.summary) {
         try {
-           const response = await postOnce(user, 'note', [data.body.callId, hash(data.body.summary)],
-                `/customers/${data.body.crmCustomerId}/note`, { pinned: false, description: data.body.summary });   
-        } catch (error) {
-            logger.warn('DriveCentric timeline note was not confirmed', { status: error.response?.status });
+            logger.info(`${logPrefix} Ensuring the customer timeline note is saved.`);
+            const timelineNote = await postOnce(user, 'note', [data.body.callId, hash(data.body.summary)],
+                `/customers/${data.body.crmCustomerId}/note`, { pinned: false, description: data.body.summary });
+            logger.info(timelineNote.duplicate ? `${logPrefix} Reusing the confirmed timeline note.` : `${logPrefix} Timeline note confirmed.`);
+        } catch {
+            logger.warn(`${logPrefix} Timeline note could not be confirmed.`);
             returnMessage = feedback('Call saved, but its customer timeline note was not confirmed. Check the timeline before retrying.', 'warning');
         }
     }
@@ -343,6 +532,8 @@ async function createCallLog(params) {
     const { user, callLog, contactInfo, composedLogDetails, note, aiNote, transcript, ringSenseTranscript } = params;
     const callId = callGuid(user, callLog);
     const callDirection = direction(callLog.direction);
+    const logPrefix = `[DriveCentric ${callDirection} call]`;
+    logger.info(`${logPrefix} Preparing call log.`);
     const fromNumber = tenDigitPhone(callLog.to?.phoneNumber);
     const toNumber = tenDigitPhone(callLog.to?.phoneNumber);
     const sourcePhoneNumber = fromNumber ?? callLegPhone(callLog.legs, 'from', callDirection, toNumber);
@@ -350,21 +541,32 @@ async function createCallLog(params) {
     if (!sourcePhoneNumber || !destinationPhoneNumber) {
         const missing = !sourcePhoneNumber && !destinationPhoneNumber ? 'source and destination'
             : !sourcePhoneNumber ? 'source' : 'destination';
+        logger.warn(`${logPrefix} Save stopped because the ${missing} phone number could not be normalized.`);
         return { returnMessage: feedback(`DriveCentric requires 10-digit phone numbers. Check the ${missing} in the RingCentral call record.`, 'warning') };
     }
     const summary = composedLogDetails || [note, enabled(user, 'addCallLogAiNote') ? aiNote : ''].filter(Boolean).join('\n');
+    const crmUserId = await assignee(params);
+    const startTime = new Date(callLog.startTime).toISOString();
+    const duration = durationSeconds(callLog.duration ?? 0);
+    const inbound = callDirection === 'inbound'
+        ? await resolveInboundDeal({ user, callLog, callId, contactInfo, sourcePhoneNumber }) : undefined;
+    if (inbound?.returnMessage) return { returnMessage: inbound.returnMessage };
+    const crmCustomerId = inbound?.ids?.crmCustomerId ?? guid(contactInfo?.id, 'CRM customer ID');
+    if (callDirection === 'outbound') logger.info(`${logPrefix} Using the selected customer.`);
+    const noteId = inbound?.ids && await pinInboundCall({ user, callLog, callId, crmUserId, ids: inbound.ids, summary });
     const data = {
         body: {
-            callId, crmCustomerId: guid(contactInfo.id, 'CRM customer ID'),
-            crmUserId: await assignee(params), sourcePhoneNumber, destinationPhoneNumber, direction: callDirection,
-            status: 'CallCompleted', startTime: new Date(callLog.startTime).toISOString(),
-            duration: durationSeconds(callLog.duration ?? 0), callResult: resultType(params.additionalSubmission?.callResult || callLog.result),
+            callId, crmCustomerId, crmUserId, sourcePhoneNumber, destinationPhoneNumber, direction: callDirection,
+            status: 'CallCompleted', startTime, duration, callResult: resultType(params.additionalSubmission?.callResult || callLog.result),
             summary,
             transcript: enabled(user, 'addCallLogTranscript') ? (transcript || (enabled(user, 'addCallLogRingSenseRecordingTranscript') ? ringSenseTranscript : '') || '') : ''
         },
-        note: note || '', contactName: contactInfo.name || '', subject: `${callLog.direction} call`
+        note: note || '', contactName: contactInfo?.name || callLog.from?.name || '', subject: `${callLog.direction} call`,
+        ...(inbound?.ids ? { inbound: { ...inbound.ids, noteId } } : {})
     };
-    return writeCall(user, data);
+    console.log({data});
+    const result = await writeCall(user, data, !inbound?.ids);
+    return inbound?.ids ? { ...result, resolvedContactId: crmCustomerId } : result;
 }
 
 async function getCallLog({ user, callLogId }) {
@@ -379,6 +581,7 @@ async function updateCallLog(params) {
     const callId = guid(existingCallLog.thirdPartyLogId, 'Call ID');
     // Read our own snapshot even if a caller provides existingCallLogDetails.
     const saved = await snapshot(user, callId);
+    logger.info(`[DriveCentric ${saved.body.direction} call] Preparing an update to the saved call.`);
     const sourcePhoneNumber = tenDigitPhone(saved.body.sourcePhoneNumber);
     const destinationPhoneNumber = tenDigitPhone(saved.body.destinationPhoneNumber);
     if (!sourcePhoneNumber || !destinationPhoneNumber) {
@@ -406,12 +609,15 @@ async function updateCallLog(params) {
         data.body.recordingUrl = url.href;
         data.body.status = 'RecordingAvailable';
     }
-    return writeCall(user, data);
+    return writeCall(user, data, !saved.inbound || data.body.summary !== saved.body.summary);
 }
 
 async function upsertCallDisposition({ user, existingCallLog, dispositions }) {
-    if (!CALL_RESULTS.includes(dispositions?.callResult)) throw new Error('Select a supported DriveCentric call result.');
-    return updateCallLog({ user, existingCallLog, additionalSubmission: { callResult: dispositions.callResult } });
+    const callResult = dispositions?.callResult;
+    // The call log endpoint saves notes. The disposition request can arrive without a result selection.
+    if (callResult == null || callResult === '') return { logId: existingCallLog.thirdPartyLogId };
+    if (!CALL_RESULTS.includes(callResult)) throw new Error('Select a supported DriveCentric call result.');
+    return updateCallLog({ user, existingCallLog, additionalSubmission: { callResult } });
 }
 
 async function createMessageLog(params) {
@@ -460,7 +666,7 @@ async function setAgentLines({ user, entries }) {
 }
 
 module.exports = { getAuthType, getBasicAuth, getOauthInfo, getLogFormatType, getUserInfo, getUserList,
-    getManagedAuthOptions, unAuthorize, findContact, findContactWithName, createContact, createCallLog,
+    getManagedAuthOptions, unAuthorize, findContact, findContactWithName, createContact, canResolveCallLogContact, createCallLog,
     updateCallLog, getCallLog, upsertCallDisposition, createMessageLog, updateMessageLog, setAgentLines };
 
 export {};

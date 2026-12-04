@@ -5610,6 +5610,17 @@
             ],
             "description": "Connector-assigned CRM activity identifier."
           },
+          "contactId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "description": "CRM contact identifier resolved by the connector during call creation."
+          },
           "returnMessage": {
             "description": "Optional connector status message.",
             "allOf": [
@@ -6319,6 +6330,10 @@
           "createCallLog": {
             "type": "boolean",
             "description": "Whether the connector implements createCallLog."
+          },
+          "canResolveCallLogContact": {
+            "type": "boolean",
+            "description": "Whether the connector can resolve or create the contact during inbound call logging."
           },
           "updateCallLog": {
             "type": "boolean",

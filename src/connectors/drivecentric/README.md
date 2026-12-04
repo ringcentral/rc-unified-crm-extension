@@ -34,7 +34,7 @@ the partner client secret. The saved App Connect access-token field is a connect
 sentinel; actual short-lived bearer tokens are obtained and renewed on the server.
 
 Required DriveCentric access: token exchange, user list/search, customer
-search/create, save-call-update, save-text-message, and customer notes. Agent-line
+search/create, deal upsert, save-call-update, save-text-message, and customer notes. Agent-line
 provisioning additionally needs its own scope/feature enablement and a fresh token
 after enablement. An empty user list can indicate that the store feature is off.
 
@@ -67,7 +67,7 @@ requests explicitly include `api-version=2`.
 | Customer update | `POST /customers/{customerId}` | Omitted fields remain unchanged; explicit blank values clear them. Co-buyer/co-applicant data is not supported. | Documented for future use. |
 | Customer contact methods | `POST /customers/{customerId}/contact` | Add/remove typed emails and phones. Blank values remove a method; omitted fields are untouched. | Documented for future use. |
 | Communication subscriptions | `POST /customers/{customerId}/subscribe`, `POST /customers/{customerId}/unsubscribe` | Subscribe supports email/marketing/phone, with true meaning subscribe. Unsubscribe also supports text, with true meaning unsubscribe. Text opt-in is deliberately absent from subscribe and requires the supported consent flow. | No subscription writes. Logging a message does not change consent. |
-| Deals | `POST /deal/upsert` | Full payload required; omissions can erase attribution/details/assignment. Always send source. Creation needs customer Partner ID; updates also need customer CRM ID and deal Partner ID. Vehicles are append-only. | Search exposes the current deal. Deal mutation is not implemented. |
+| Deals | `POST /deal/upsert` | Full payload required; omissions can erase attribution/details/assignment. Always send source. Creation needs customer Partner ID; updates also need customer CRM ID and deal Partner ID. Vehicles are append-only. | First inbound call log upserts a phone lead scoped to the RingCentral call. |
 | Customer appointments | `GET /customers/{customerId}/appointments`, `POST /customers/{customerId}/appointment`, `PUT /customers/{customerId}/appointments/{appointmentId}` | List/create/update appointments. Types include Sales, Delivery, Service, General, TestDrive. Sales/Delivery need a deal; creation cannot be in the past. Confirm/cancel/reschedule through update. | Not enabled in the connector manifest. |
 | Store appointments | `GET /appointments` | Store-wide polling with scheduled/modified date filters and offset pagination. No appointment-created webhook. The prose mentions 180-day windows and up to 30 days ahead. | Documented for future use; see reference inconsistencies below. |
 | Notes | `POST /customers/{customerId}/note` | `description`, optional `pinned`/`url`; returns `noteId`. Timeline attribution is the partner. A limited HTML subset/Markdown is accepted and sanitized. | Posts the composed call summary to the customer timeline in addition to the call record. |
@@ -79,13 +79,27 @@ requests explicitly include `api-version=2`.
 
 ## Call and message behavior
 
+- Inbound logging searches DriveCentric by caller number before submitting an
+  activity. A single match uses the customer's CRM GUID. Multiple matches require
+  a customer selection. For a new caller the deal request creates the customer
+  and lead together, using the supplied name or caller ID where available.
+  Compatible App Connect clients defer inbound contact creation to the call endpoint.
+- Each inbound call uses stable customer and deal Partner IDs. The server retains
+  both IDs and the returned CRM IDs. If there is an existing customer, the request
+  includes that customer's CRM GUID. The deal Partner ID identifies the lead for
+  this call and keeps the customer's existing open deal separate. The lead uses
+  `Phone` / `Lead` and leaves assignment to the dealership's routing.
+- The first inbound call update follows the pinned customer note. The note keeps
+  the RingCentral call/session IDs and the DriveCentric CRM and Partner IDs.
+  Confirmed upserts and notes are reused on retry. A pending journal entry with
+  an uncertain outcome requires reconciliation before retrying the corresponding write.
 - Each partner-originated RingCentral call gets a deterministic GUID derived from
   API environment, store, RingCentral account, and call/session identity. Updates
   retain this GUID and include explicit CRM customer/user GUIDs. No ambiguous
   phone-only attribution is used. Assigned user tokens are checked against the
   same store, connector and RingCentral account; admin mappings are the fallback.
 - Call logs use core-composed plain text so log-format settings and agent/AI notes
-  are preserved. The same summary is posted as a separate customer timeline note.
+  are preserved. Outbound calls and later inbound summary edits post a separate customer timeline note.
   Identical timeline-note submissions for a call are deduplicated locally; edited
   summaries create a new timeline entry because the reference has no note-update
   endpoint. A note failure produces a warning while retaining the saved call ID.
@@ -113,8 +127,8 @@ requests explicitly include `api-version=2`.
   There is no automatic replay of uncertain submissions.
 - Current MMS integration accepts the raw image download URL supplied by core.
   Shared/group conversation logging, fax/voicemail message logging, appointment
-  actions, live dialing callbacks, automatic agent-line sync, and consent/deal
-  updates are not implemented by this connector. Unsupported message flows fail
+  actions, live dialing callbacks, automatic agent-line sync, and consent updates
+  are not implemented by this connector. Unsupported message flows fail
   explicitly. The standard App Connect call hooks log completed calls and later
   updates; they do not provide real-time dialing/connected status notifications.
   DriveCentric's recommendation to send call-start status needs a separate live
