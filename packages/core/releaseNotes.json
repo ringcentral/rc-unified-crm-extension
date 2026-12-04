@@ -1,4 +1,52 @@
 {
+    "2.1.8": {
+        "global": [
+            {
+                "type": "New",
+                "description": "Choose Do not connect a CRM during setup. You can connect a CRM later from Settings."
+            },
+            {
+                "type": "Fix",
+                "description": "App Connect keeps your RingEX call notes while it waits for a completed call record and prevents duplicate CRM entries when the extension and server log the same call."
+            },
+            {
+                "type": "Fix",
+                "description": "You can reconnect your CRM after switching to another verified RingCentral account."
+            },
+            {
+                "type": "New",
+                "description": "Custom connectors can sync scheduled call-backs with their CRM when users create, edit, complete, or remove them."
+            },
+            {
+                "type": "New",
+                "description": "Choose whether RingCX call logs include the disposition and the queue or campaign name."
+            },
+            {
+                "type": "Fix",
+                "description": "The call log form opens during connected or held calls when RingEX call details are available."
+            }
+        ]
+    },
+    "2.0.8": {
+        "global": [
+            {
+                "type": "New",
+                "description": "Choose Do not connect a CRM during setup. You can connect a CRM later from Settings."
+            },
+            {
+                "type": "Fix",
+                "description": "App Connect keeps your RingEX call notes while it waits for a completed call record and prevents duplicate CRM entries when the extension and server log the same call."
+            },
+            {
+                "type": "Fix",
+                "description": "You can reconnect your CRM after switching to another verified RingCentral account."
+            },
+            {
+                "type": "New",
+                "description": "Custom connectors can sync scheduled call-backs with their CRM when users create, edit, complete, or remove them."
+            }
+        ]
+    },
     "2.1.7": {
         "global": [
             {

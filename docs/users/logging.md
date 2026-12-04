@@ -49,6 +49,8 @@ Some companies have policies that restrict a user's ability to update notes once
 
 Clicking **Log call** during a connected or held call opens the manual form using live call data without waiting for a completed call record. Final duration, recordings, and AI artifacts may still be unavailable. If all-at-once logging or automatic activity completion requires complete data, App Connect opens a temporary notes page instead and keeps the final-data requirement in place.
 
+Some RingEX live calls have only a telephony session ID. For those calls, **Log call** opens the temporary notes page until RingEX supplies the completed call or conference history. App Connect carries the draft into the final log.
+
 While a call is active, click the "Notes" icon found in the lower right-hand corner of the dialer to open up a notes page into which you free type notes. When the call is complete, the notes will be saved locally, and when you log the call in the CRM the notes will transmitted to and saved in the CRM.
 
 <figure markdown>
@@ -70,10 +72,14 @@ There is a lot of potential information about a call that can be logged. Dependi
 * **Date/time** - the start and end date/time of the call
 * **Duration** - the duration of the call
 * **Call result** - what did RingCentral observe as the result of the call, e.g. "call connected," "voicemail," "missed," etc. 
+* **RingCX disposition (beta)** - the disposition selected for the call during RingCX wrap-up.
+* **RingCX queue/campaign (beta)** - the queue name, or the campaign name when the call has no queue name.
 * **Recording** - if there is a call recording or a voicemail linked to the call, a RingCentral Media Reader link will be embedded
 * **AI notes/summary** - AI-generated summary of the call
 * **Transcript** - A transcript of the call
 * **Call journey (Server-side logging only)** - Provides details on how calls are routed within the RingCentral phone system (e.g., IVR menus, call queue transfers). Manual call transfers performed by users are not included. This information is available only in Admin Settings and requires server-side logging to be enabled.
+
+The RingCX options appear in **Call log details** for users with RingCX access and are off by default. Administrators with RingCX access can set the account defaults in **Managed settings**. App Connect includes these details when the RingCX wrap-up form supplies them, including when wrap-up updates an existing log.
 
 --8<-- "docs/_snippets/ai-artifacts-free-period.md"
 

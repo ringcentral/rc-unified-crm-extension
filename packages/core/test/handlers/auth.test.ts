@@ -1162,6 +1162,41 @@ describe('Auth Handler', () => {
       expect(await CacheModel.findByPk(pendingAccount + '-managed-oauth-account')).not.toBeNull();
     });
 
+    test.each([
+      ['another RingCentral account owns the connection', 'old-rc-account'],
+      ['the connection has no owner yet', null],
+      ['the same RingCentral account owns the connection', 'new-rc-account'],
+    ])('verified OAuth callback binds the CRM user to the verified account when %s', async (_name, existingOwner) => {
+      const id = 'takeover-user-' + String(existingOwner);
+      await UserModel.create({
+        id,
+        platform: 'testCRM',
+        accessToken: 'old-token',
+        refreshToken: 'old-refresh',
+        rcAccountId: existingOwner
+      });
+      connectorRegistry.getConnector.mockReturnValue(global.testUtils.createMockConnector({
+        getOauthInfo: jest.fn().mockResolvedValue({ clientId: 'client', clientSecret: 'secret' }),
+        getUserInfo: jest.fn().mockResolvedValue({
+          successful: true,
+          platformUserInfo: { id, name: 'CRM User' },
+        }),
+      }));
+      mockOAuthApp.code.getToken.mockResolvedValue({ accessToken: 'new-token', refreshToken: 'new-refresh', expires: new Date() });
+
+      const result = await authHandler.onOAuthCallback({
+        platform: 'testCRM',
+        verifiedRcAccountId: 'new-rc-account',
+        query: { callbackUri: 'https://app.example.com/callback?code=code123', rcAccountId: 'new-rc-account' }
+      });
+
+      expect(result.userInfo.id).toBe(id);
+      const saved = await UserModel.findByPk(id);
+      expect(saved.rcAccountId).toBe('new-rc-account');
+      expect(saved.accessToken).toBe('new-token');
+      expect(saved.refreshToken).toBe('new-refresh');
+    });
+
     test('should keep connector tokenEndpointAuthMethod when managed OAuth values are present', async () => {
       await createPendingManagedOAuth('rc-managed-post');
       const getOverridingOAuthOption = jest.fn().mockImplementation(({ oauthInfo }) => (
