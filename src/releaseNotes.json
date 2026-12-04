@@ -31,18 +31,6 @@
                 "type": "Fix",
                 "description": "Existing Clio call logs still open when a sender, recipient, or linked contact is missing."
             }
-        ],
-        "bullhorn": [
-            {
-                "type": "Fix",
-                "description": "App Connect preserves refreshed Bullhorn credentials if it needs to retry starting a new session."
-            }
-        ],
-        "insightly": [
-            {
-                "type": "Fix",
-                "description": "App Connect verifies the source of imported Insightly API keys before connecting."
-            }
         ]
     },
     "2.0.8": {
@@ -68,18 +56,6 @@
             {
                 "type": "Fix",
                 "description": "Existing Clio call logs still open when a sender, recipient, or linked contact is missing."
-            }
-        ],
-        "bullhorn": [
-            {
-                "type": "Fix",
-                "description": "App Connect preserves refreshed Bullhorn credentials if it needs to retry starting a new session."
-            }
-        ],
-        "insightly": [
-            {
-                "type": "Fix",
-                "description": "App Connect verifies the source of imported Insightly API keys before connecting."
             }
         ]
     },
