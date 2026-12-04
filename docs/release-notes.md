@@ -9,8 +9,6 @@
 - New: Choose whether RingCX call logs include the disposition and the queue or campaign name.
 - Fix: The call log form opens during connected or held calls when RingEX call details are available.
 - Fix: Existing Clio call logs still open when a sender, recipient, or linked contact is missing.
-- Fix: App Connect preserves refreshed Bullhorn credentials if it needs to retry starting a new session.
-- Fix: App Connect verifies the source of imported Insightly API keys before connecting.
 
 ## 2.0.8
 
@@ -19,8 +17,6 @@
 - Fix: You can reconnect your CRM after switching to another verified RingCentral account.
 - New: Custom connectors can sync scheduled call-backs with their CRM when users create, edit, complete, or remove them.
 - Fix: Existing Clio call logs still open when a sender, recipient, or linked contact is missing.
-- Fix: App Connect preserves refreshed Bullhorn credentials if it needs to retry starting a new session.
-- Fix: App Connect verifies the source of imported Insightly API keys before connecting.
 
 ## 2.1.7
 
