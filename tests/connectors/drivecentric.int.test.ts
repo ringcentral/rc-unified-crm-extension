@@ -3,6 +3,10 @@ const drivecentric = require('../../src/connectors/drivecentric');
 const { CacheModel } = require('@app-connect/core/models/cacheModel');
 const { UserModel } = require('@app-connect/core/models/userModel');
 const { AdminConfigModel } = require('@app-connect/core/models/adminConfigModel');
+const { AccountDataModel } = require('@app-connect/core/models/accountDataModel');
+const { MessageLogModel } = require('@app-connect/core/models/messageLogModel');
+const { connectorRegistry } = require('@app-connect/core');
+const logCore = require('@app-connect/core/handlers/log');
 const { createMockUser, createMockCallLog, createMockMessage } = require('../fixtures/connectorMocks');
 
 describe('DriveCentric Partner API v2 connector', () => {
@@ -344,6 +348,18 @@ describe('DriveCentric Partner API v2 connector', () => {
             existingMessageLog: { thirdPartyLogId: 'message-1' }, imageDownloadLink: 'https://media.example/image.png?signature=temporary' }))).logId).toBe('message-2');
     });
 
+    test('claims concurrent messages without locking SQLite or posting duplicates', async () => {
+        token();
+        const ids = ['concurrent-1', 'concurrent-2'];
+        const messages = ids.map(id => sms({ message: createMockMessage({ type: 'SMS', id }) }));
+        for (const id of ids) {
+            api().post(`${prefix}/telephony/save-text-message`, body => body.messageId === id).query(query()).reply(200, {});
+        }
+        const results = await Promise.all(messages.map(params => drivecentric.createMessageLog(params)));
+        expect(results.map(result => result.logId)).toEqual(ids);
+        await expect(drivecentric.createMessageLog(messages[0])).resolves.toMatchObject({ logId: ids[0] });
+    });
+
     test('does not replay a message after an uncertain remote failure', async () => {
         token();
         api().post(`${prefix}/telephony/save-text-message`).query(query()).reply(500, {});
@@ -357,6 +373,62 @@ describe('DriveCentric Partner API v2 connector', () => {
         await expect(drivecentric.createMessageLog(sms())).rejects.toThrow();
         api().post(`${prefix}/telephony/save-text-message`).query(query()).reply(200, {});
         expect((await drivecentric.createMessageLog(sms())).logId).toBe('message-123');
+    });
+
+    test('reuses the note ID when the same selected messages are retried in a different order', async () => {
+        token();
+        notes().reply(200, { noteId: 'selected-sms-note' });
+        const messages = ['selected-1', 'selected-2'].map(id => createMockMessage({ type: 'SMS', id }));
+        const params = { user, contactInfo, messages, sharedSMSLogContent: { subject: 'SMS history', body: 'Two messages' } };
+        await expect(drivecentric.createMessageLog(params)).resolves.toMatchObject({ logId: 'selected-sms-note' });
+        await expect(drivecentric.createMessageLog({ ...params, messages: [...messages].reverse() }))
+            .resolves.toMatchObject({ logId: 'selected-sms-note' });
+    });
+
+    test('saves selected SMS from App Connect as one chronological customer note', async () => {
+        const { id: userId, platform, rcAccountId, accessToken, platformAdditionalInfo } = user;
+        await AccountDataModel.sync();
+        await UserModel.create({ id: userId, platform, rcAccountId, accessToken, platformAdditionalInfo });
+        connectorRegistry.registerConnector(platform, drivecentric);
+        const noteId = 'selected-app-connect-note';
+        const messages = [
+            { id: 'selected-app-newest', direction: 'Inbound', creationTime: '2026-12-07T10:02:00Z', subject: 'Selected reply' },
+            { id: 'selected-app-skipped', direction: 'Outbound', creationTime: '2026-12-07T10:01:00Z', subject: 'Unselected message' },
+            { id: 'selected-app-oldest', direction: 'Outbound', creationTime: '2026-12-07T10:00:00Z', subject: 'Selected first message' }
+        ].map(message => ({ ...message, type: 'SMS' }));
+        const expectedMapping = { 'selected-app-newest': noteId, 'selected-app-oldest': noteId };
+        const incomingData = {
+            contactId: customerId, contactName: contactInfo.name, contactType: 'contact',
+            selectedMessageIds: Object.keys(expectedMapping),
+            logInfo: { conversationId: 'selected-app-conversation', correspondents: [{ phoneNumber: '+14155551234' }], messages }
+        };
+        token();
+        notes().reply(200, (_url, body) => {
+            expect(body.pinned).toBe(false);
+            expect(body.description).toMatch(/Selected first message[\s\S]*Selected reply/);
+            expect(body.description).not.toContain('Unselected message');
+            return { noteId };
+        });
+
+        try {
+            const result = await logCore.createMessageLog({ userId, platform, incomingData });
+            expect(result).toMatchObject({ successful: true, logId: noteId });
+            expect(result.messageLogs).toEqual(expectedMapping);
+            const matched = await logCore.getMessageLog({ userId, platform, messageIds: messages.map(message => message.id) });
+            expect(matched.messageLogs).toEqual(expectedMapping);
+            const retry = await logCore.createMessageLog({ userId, platform, incomingData });
+            expect(retry.messageLogs).toEqual(expectedMapping);
+        }
+        finally {
+            await MessageLogModel.destroy({ where: { userId } });
+            await UserModel.destroy({ where: { id: userId } });
+        }
+    });
+
+    test('rejects an MMS attachment in a selected message note', async () => {
+        const message = createMockMessage({ type: 'MMS', attachments: [{ type: 'MmsAttachment', contentType: 'image/png' }] });
+        await expect(drivecentric.createMessageLog({ user, contactInfo, messages: [message], sharedSMSLogContent: { body: 'History' } }))
+            .rejects.toThrow('Log those messages individually');
     });
 
     test('rejects conversation summaries, fax, voicemail, missing IDs and group texts', async () => {

@@ -23,6 +23,7 @@
     }
   },
   "logFormat": "text/plain",
+  "isSelectedMessageLogSupported": true,
   "contactTypes": [{ "display": "Customer", "value": "contact" }],
   "canOpenLogPage": false,
   "enableFallbackContactPageUrl": false,
