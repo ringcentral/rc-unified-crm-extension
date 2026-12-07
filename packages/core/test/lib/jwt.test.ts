@@ -42,7 +42,7 @@ describe('JWT Utility', () => {
       expect(token1).not.toBe(token2);
     });
 
-    test('should generate token with about 2 weeks lifetime', () => {
+    test('should generate token with about 4 weeks lifetime', () => {
       // Arrange
       const payload = { id: 'user-ttl', platform: 'testCRM' };
 
@@ -53,8 +53,8 @@ describe('JWT Utility', () => {
 
       // Assert
       // Keep a tiny tolerance to avoid timing flakiness.
-      expect(lifetimeSeconds).toBeGreaterThanOrEqual((14 * 24 * 60 * 60) - 2);
-      expect(lifetimeSeconds).toBeLessThanOrEqual((14 * 24 * 60 * 60) + 2);
+      expect(lifetimeSeconds).toBeGreaterThanOrEqual((28 * 24 * 60 * 60) - 2);
+      expect(lifetimeSeconds).toBeLessThanOrEqual((28 * 24 * 60 * 60) + 2);
     });
   });
 

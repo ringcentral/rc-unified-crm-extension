@@ -81,7 +81,7 @@ const connectorRegistry = /** @type {any} */ (require('./connector/registry'));
 const calldown = /** @type {any} */ (require('./handlers/calldown'));
 const mcpHandler = /** @type {any} */ (require('./mcp/mcpHandler'));
 const logger = /** @type {any} */ (require('./lib/logger'));
-const { CRM_ERROR_CODE } = require('./lib/constants');
+const { CRM_ERROR_CODE, JWT_LIFETIME_SECONDS, JWT_REFRESH_AFTER_SECONDS } = require('./lib/constants');
 const { DebugTracer } = /** @type {any} */ (require('./lib/debugTracer'));
 const s3ErrorLogReport = /** @type {any} */ (require('./lib/s3ErrorLogReport'));
 const pluginCore = /** @type {any} */ (require('./handlers/plugin'));
@@ -167,7 +167,9 @@ function getAnalyticsVariablesInReqHeaders({ headers }) {
     }
 }
 
-const JWT_REFRESH_THRESHOLD_SECONDS = 7 * 24 * 60 * 60; // 1 week
+// Refresh once the token is at least JWT_REFRESH_AFTER_SECONDS old, i.e. when 3 of its 4 weeks are left.
+// Older 2-week tokens are always inside this window, so they move to 4-week tokens on their next request.
+const JWT_REFRESH_THRESHOLD_SECONDS = JWT_LIFETIME_SECONDS - JWT_REFRESH_AFTER_SECONDS;
 const JWT_LEGACY_LONG_LIVED_THRESHOLD_SECONDS = 365 * 24 * 60 * 60; // 1 year
 
 function getBearerTokenFromRequest(req) {
