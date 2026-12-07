@@ -70,7 +70,7 @@ requests explicitly include `api-version=2`.
 | Deals | `POST /deal/upsert` | Full payload required; omissions can erase attribution/details/assignment. Always send source. Creation needs customer Partner ID; updates also need customer CRM ID and deal Partner ID. Vehicles are append-only. | First inbound call log upserts a phone lead scoped to the RingCentral call. |
 | Customer appointments | `GET /customers/{customerId}/appointments`, `POST /customers/{customerId}/appointment`, `PUT /customers/{customerId}/appointments/{appointmentId}` | List/create/update appointments. Types include Sales, Delivery, Service, General, TestDrive. Sales/Delivery need a deal; creation cannot be in the past. Confirm/cancel/reschedule through update. | Not enabled in the connector manifest. |
 | Store appointments | `GET /appointments` | Store-wide polling with scheduled/modified date filters and offset pagination. No appointment-created webhook. The prose mentions 180-day windows and up to 30 days ahead. | Documented for future use; see reference inconsistencies below. |
-| Notes | `POST /customers/{customerId}/note` | `description`, optional `pinned`/`url`; returns `noteId`. Timeline attribution is the partner. A limited HTML subset/Markdown is accepted and sanitized. | Posts the composed call summary to the customer timeline in addition to the call record. |
+| Notes | `POST /customers/{customerId}/note` | `description`, optional `pinned`/`url`; returns `noteId`. Timeline attribution is the partner. A limited HTML subset/Markdown is accepted and sanitized. | Posts call summaries and selected SMS transcripts to the customer timeline. |
 | Store hours | `GET /store-hours` | Date/modified filters and `nextPageToken`; response has UTC opening/closing times and `meta.nextPageUrl`. Requires certification-approved scope. | Documented for future use. |
 | Agent lines | `POST /telephony/agent-lines` | `{ entries: [{ userId, agentLine }] }`; 25 entries maximum. Ten digits, or eleven starting with 1. Blank clears. Check `successCount` and `failures`. | Explicit provisioning helper. |
 | Call logging | `POST /telephony/save-call-update` | Call GUID, 10-digit source and destination phone numbers, direction, start timestamp, duration seconds, status, summary/transcript, CRM customer/user GUIDs, call result. Deduplicates by call GUID. | Completed calls, later updates/dispositions, raw recording availability. |
@@ -125,6 +125,11 @@ requests explicitly include `api-version=2`.
   An operator must inspect the customer thread and reconcile the corresponding
   `drivecentric-message` cache record before retrying an uncertain submission.
   There is no automatic replay of uncertain submissions.
+- Selected-message logging creates one unpinned customer timeline note with the
+  selected text in chronological order. App Connect maps each selected message to
+  the returned note ID. The `drivecentric-selected-message-note` cache record
+  protects retries of the same selection and retains the note ID. Log MMS with
+  attachments individually.
 - Current MMS integration accepts the raw image download URL supplied by core.
   Shared/group conversation logging, fax/voicemail message logging, appointment
   actions, live dialing callbacks, automatic agent-line sync, and consent updates

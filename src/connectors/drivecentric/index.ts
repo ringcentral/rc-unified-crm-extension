@@ -295,11 +295,16 @@ async function postOnce(user, kind, key, path, body, journal?: { pendingData?: o
     // Authentication failures happen before reserving a non-idempotent write.
     await accessToken();
     const id = recordId(user, kind, key);
-    const [record, created] = await CacheModel.findOrCreate({ where: { id }, defaults: {
-        userId: user.id, cacheKey: `drivecentric-${kind}`, status: 'pending', data: journal?.pendingData ?? {}, expiry: null
-    } });
-    if (!created) {
-        if (record.status === 'saved') return { duplicate: true, headers: {}, data: record.data };
+    let record;
+    try {
+        // Claim by primary key in one write to avoid a read-to-write upgrade on SQLite.
+        record = await CacheModel.create({
+            id, userId: user.id, cacheKey: `drivecentric-${kind}`, status: 'pending', data: journal?.pendingData ?? {}, expiry: null
+        });
+    } catch (error) {
+        if (error?.name !== 'SequelizeUniqueConstraintError') throw error;
+        const existing = await CacheModel.findByPk(id);
+        if (existing?.status === 'saved') return { duplicate: true, headers: {}, data: existing.data };
         throw new Error(`A previous DriveCentric ${kind} submission is pending or its outcome is unknown. Reconcile it before retrying.`);
     }
     try {
@@ -620,11 +625,36 @@ async function upsertCallDisposition({ user, existingCallLog, dispositions }) {
     return updateCallLog({ user, existingCallLog, additionalSubmission: { callResult } });
 }
 
+async function createSelectedMessageLog({ user, contactInfo, messages, sharedSMSLogContent }) {
+    if (messages.some(message => !['SMS', 'MMS'].includes(message.type || 'SMS') || message.to?.length > 1)) {
+        throw new Error('DriveCentric selected message logging requires one-to-one SMS/MMS messages.');
+    }
+    if (messages.some(message => message.attachments?.some(attachment => attachment.type === 'MmsAttachment'))) {
+        throw new Error('DriveCentric selected message notes do not include MMS attachments. Log those messages individually.');
+    }
+    if (messages.some(message => !message.id)) throw new Error('A stable RingCentral message ID is required for deduplication.');
+
+    const crmCustomerId = guid(contactInfo.id, 'CRM customer ID');
+    const messageIds = messages.map(message => String(message.id)).sort();
+    const description = [sharedSMSLogContent.subject, sharedSMSLogContent.body].filter(Boolean).join('\n\n');
+    const response = await postOnce(user, 'selected-message-note', [crmCustomerId, messageIds],
+        `/customers/${crmCustomerId}/note`, { pinned: false, description }, {
+            pendingData: { crmCustomerId, messageIds },
+            readResponse(data) {
+                if (typeof data?.noteId !== 'string' || !data.noteId.trim()) throw new Error('DriveCentric did not return a selected message note ID.');
+                return { noteId: data.noteId };
+            }
+        });
+    return { logId: response.data.noteId, returnMessage: feedback('Selected messages saved as a DriveCentric customer note.'), extraDataTracking: tracking(response) };
+}
+
 async function createMessageLog(params) {
-    console.log({params});
-    const { user, message, contactInfo, sharedSMSLogContent, recordingLink, faxDocLink, imageDownloadLink } = params;
+    const { user, message, messages, contactInfo, sharedSMSLogContent, recordingLink, faxDocLink, imageDownloadLink } = params;
+    if (sharedSMSLogContent?.body && Array.isArray(messages) && messages.length > 0) {
+        return createSelectedMessageLog({ user, contactInfo, messages, sharedSMSLogContent });
+    }
     if (sharedSMSLogContent || !message || recordingLink || faxDocLink || !['SMS', 'MMS'].includes(message.type || 'SMS')) {
-        throw new Error('DriveCentric supports individual SMS/MMS records. Shared conversation summaries, voicemail and fax message logging are not supported.');
+        throw new Error('DriveCentric supports individual SMS/MMS records and selected message notes. Shared conversation summaries, voicemail and fax message logging are not supported.');
     }
     if (!message.id) throw new Error('A stable RingCentral message ID is required for deduplication.');
     if (message.to?.length !== 1) throw new Error('DriveCentric message logging requires exactly one recipient.');
