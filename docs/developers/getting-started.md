@@ -4,7 +4,7 @@ This guide creates a local connector server from the App Connect template, regis
 
 ## Prerequisites
 
-- Node.js 20 or newer
+- Node.js 22 or newer to run the App Connect CLI
 - npm or another JavaScript package manager
 - RingCentral account for the Developer Console and App Connect extension
 - A public tunnel for local testing, such as ngrok or `lite-http-tunnel`
