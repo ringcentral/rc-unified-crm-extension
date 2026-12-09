@@ -160,6 +160,9 @@ Common variables:
 | `upsertCallDisposition` | `thirdPartyLogId`, `existingCallLog`, `dispositions.*` |
 | `createMessageLog` | `contactInfo.*`, `message.*`, `creationTime`, `additionalSubmission.*`, `recordingLink`, `faxDocLink`, `faxDownloadLink`, `imageLink`, `videoLink` |
 | `updateMessageLog` | `thirdPartyLogId`, `existingMessageLog`, `message.*`, `creationTime`, `additionalSubmission.*`, `imageLink`, `videoLink` |
+| `createCallback` | `callback.*`, `callbackId`, `contactId`, `contactType`, `phoneNumber`, `status`, `scheduledAt`, `lastCallAt` |
+| `updateCallback`, `markCalledCallback` | `thirdPartyId`, `callback.*`, `previous.*`, plus the same top-level call-back variables as `createCallback` |
+| `deleteCallback` | `thirdPartyId`, `callback.*`, plus the same top-level call-back variables as `createCallback` |
 | `getUserList` | `user.*` |
 | `getLicenseStatus` | `userId`, `platform`, `user.*` |
 | `unAuthorize` | `user.*` |
@@ -234,6 +237,18 @@ Prefer ISO 8601 values with a timezone, such as `2024-01-01T00:00:00Z`. The clie
 }
 ```
 
+### createCallback
+
+```json
+{
+  "responseMapping": {
+    "idPath": "body.task.id"
+  }
+}
+```
+
+`idPath` defaults to `body.id`. App Connect stores the returned ID as `thirdPartyId` and passes it to `updateCallback`, `markCalledCallback`, and `deleteCallback`. These three operations have no response mapping.
+
 ### getCallLog
 
 ```json
@@ -270,6 +285,49 @@ Prefer ISO 8601 values with a timezone, such as `2024-01-01T00:00:00Z`. The clie
   }
 }
 ```
+
+## Call-Back Operations
+
+When a user schedules, edits, completes, or removes a call-back, App Connect can sync the change to your CRM. All four operations are optional. A call-back operation that is not configured is skipped without a warning, and the call-back stays in App Connect only.
+
+```json
+{
+  "operations": {
+    "createCallback": {
+      "method": "POST",
+      "url": "/tasks",
+      "body": {
+        "contact_id": "{{contactId}}",
+        "phone": "{{phoneNumber}}",
+        "due_at": "{{scheduledAt}}",
+        "status": "Pending"
+      },
+      "responseMapping": { "idPath": "body.task.id" }
+    },
+    "updateCallback": {
+      "method": "PATCH",
+      "url": "/tasks/{{thirdPartyId}}",
+      "body": { "due_at": "{{scheduledAt}}" }
+    },
+    "markCalledCallback": {
+      "method": "POST",
+      "url": "/tasks/{{thirdPartyId}}/complete"
+    },
+    "deleteCallback": {
+      "method": "DELETE",
+      "url": "/tasks/{{thirdPartyId}}"
+    }
+  }
+}
+```
+
+- `scheduledAt` is an ISO-8601 UTC timestamp such as `2026-12-14T15:00:00.000Z`.
+- `phoneNumber` is sent only when the client includes it while scheduling, and it is not stored. It is not available in update, mark-called, or delete requests.
+- The contact name and note are not sent to the connector.
+- If the create request fails, App Connect still saves the call-back with an empty `thirdPartyId` and shows a warning. Later update, mark-called, and delete operations are then skipped because there is no CRM record to change.
+- Requests use the connected user's credentials, so the CRM sees the call-back as coming from that user.
+
+See [createCallback](interfaces/createCallback.md) for the full call-back contract.
 
 ## Troubleshooting Failed Upstream Calls
 

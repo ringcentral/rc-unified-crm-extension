@@ -597,6 +597,100 @@ async function getLicenseStatus({ userId, platform }) {
   return { isLicenseValid, licenseStatus, licenseStatusDescription };
 }
 
+/**
+ * Builds the template inputs shared by the call-back operations. The call-back fields are
+ * available both as `callback.*` and as top-level variables for shorter templates.
+ * @param {Record<string, any>} params
+ * @returns {Record<string, any>}
+ */
+function buildCallbackInputs({ callback, previous = undefined, thirdPartyId = undefined }: any) {
+  return {
+    callback,
+    previous,
+    thirdPartyId,
+    callbackId: callback?.id,
+    contactId: callback?.contactId,
+    contactType: callback?.contactType,
+    phoneNumber: callback?.phoneNumber,
+    status: callback?.status,
+    scheduledAt: callback?.scheduledAt,
+    lastCallAt: callback?.lastCallAt,
+  };
+}
+
+/**
+ * Call-back operations are optional and run automatically when a user schedules a call-back,
+ * so a proxy connector without the operation is skipped silently instead of warning every user.
+ * @param {Record<string, any>} params
+ * @returns {Promise<Record<string, any>>}
+ */
+async function createCallback({ user, authHeader, proxyConfig, callback }) {
+  const cfg = proxyConfig ? proxyConfig : (await loadPlatformConfig(user?.platformAdditionalInfo?.proxyId));
+  if (!cfg?.operations?.createCallback) {
+    return {};
+  }
+  const response = await performRequest({
+    config: cfg,
+    opName: 'createCallback',
+    inputs: buildCallbackInputs({ callback }),
+    user,
+    authHeader
+  });
+  const map = cfg.operations.createCallback.responseMapping || {};
+  const responseCtx = { body: response.data };
+  const thirdPartyId = getByPath(responseCtx, map.idPath || 'body.id');
+  return {
+    thirdPartyId: thirdPartyId ? String(thirdPartyId) : undefined,
+    returnMessage: { message: 'Callback created', messageType: 'success', ttl: 2000 }
+  };
+}
+
+/**
+ * Sends a call-back change to the CRM. Skipped when the operation is not configured or the CRM
+ * record id is unknown, for example because the earlier create failed.
+ * @param {{ opName: string, message: string, params: Record<string, any> }} args
+ * @returns {Promise<Record<string, any>>}
+ */
+async function performCallbackChange({ opName, message, params }) {
+  const { user, authHeader, proxyConfig, callback, previous, thirdPartyId } = params;
+  const cfg = proxyConfig ? proxyConfig : (await loadPlatformConfig(user?.platformAdditionalInfo?.proxyId));
+  if (!cfg?.operations?.[opName] || !thirdPartyId) {
+    return {};
+  }
+  await performRequest({
+    config: cfg,
+    opName,
+    inputs: buildCallbackInputs({ callback, previous, thirdPartyId }),
+    user,
+    authHeader
+  });
+  return { returnMessage: { message, messageType: 'success', ttl: 2000 } };
+}
+
+/**
+ * @param {Record<string, any>} params
+ * @returns {Promise<Record<string, any>>}
+ */
+function updateCallback(params) {
+  return performCallbackChange({ opName: 'updateCallback', message: 'Callback updated', params });
+}
+
+/**
+ * @param {Record<string, any>} params
+ * @returns {Promise<Record<string, any>>}
+ */
+function markCalledCallback(params) {
+  return performCallbackChange({ opName: 'markCalledCallback', message: 'Callback marked as called', params });
+}
+
+/**
+ * @param {Record<string, any>} params
+ * @returns {Promise<Record<string, any>>}
+ */
+function deleteCallback(params) {
+  return performCallbackChange({ opName: 'deleteCallback', message: 'Callback deleted', params });
+}
+
 exports.getAuthType = getAuthType;
 exports.getOauthInfo = getOauthInfo;
 exports.getOverridingOAuthOption = getOverridingOAuthOption;
@@ -613,6 +707,10 @@ exports.findContactWithName = findContactWithName;
 exports.unAuthorize = unAuthorize;
 exports.getLicenseStatus = getLicenseStatus;
 exports.upsertCallDisposition = upsertCallDisposition;
+exports.createCallback = createCallback;
+exports.updateCallback = updateCallback;
+exports.markCalledCallback = markCalledCallback;
+exports.deleteCallback = deleteCallback;
 exports.getUserList = getUserList;
 exports.getLogFormatType = getLogFormatType;
 
