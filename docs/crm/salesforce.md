@@ -14,7 +14,7 @@ RingCentral supports Salesforce via a trusted third-party vendor and Premium Par
 
 The Salesforce integration is a paid, third-party integration provided by Loyally. Sign up to get started.
 
-[Purchase the Connector](https://buy.stripe.com/5kQcN5bpb8I150V3dXdUY1l)
+[Purchase the Connector](https://buy.stripe.com/eVqdR9dxjbUdfFz4i1dUY1j)
 
 ### Install the extension
 
