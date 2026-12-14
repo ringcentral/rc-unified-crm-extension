@@ -593,6 +593,34 @@ describe('Log Handler', () => {
       expect(result.returnMessage.message).toContain('Contact not found for number');
     });
 
+    test('saves and returns the contact resolved by the connector during inbound logging', async () => {
+      await UserModel.create(mockUser);
+      const mockConnector = {
+        getAuthType: jest.fn().mockResolvedValue('apiKey'),
+        getBasicAuth: jest.fn().mockReturnValue('base64-encoded'),
+        canResolveCallLogContact: jest.fn().mockReturnValue(true),
+        createCallLog: jest.fn().mockResolvedValue({ logId: 'crm-log-id', resolvedContactId: 'resolved-contact-id' })
+      };
+      connectorRegistry.getConnector.mockReturnValue(mockConnector);
+      const callLog = { ...mockIncomingData.logInfo, direction: 'Inbound', from: undefined };
+
+      const result = await logHandler.createCallLog({
+        platform: mockUser.platform,
+        userId: mockUser.id,
+        incomingData: { ...mockIncomingData, contactId: null, logInfo: callLog },
+        hashedAccountId: 'hashed-123',
+        isFromSSCL: false
+      });
+
+      expect(mockConnector.canResolveCallLogContact).toHaveBeenCalledWith({ callLog });
+      expect(mockConnector.createCallLog).toHaveBeenCalledWith(expect.objectContaining({
+        contactInfo: expect.objectContaining({ id: null }),
+      }));
+      expect(result).toMatchObject({ successful: true, logId: 'crm-log-id', contactId: 'resolved-contact-id' });
+      const savedLog = await CallLogModel.findOne({ where: { sessionId: callLog.sessionId } });
+      expect(savedLog).toMatchObject({ contactId: 'resolved-contact-id' });
+    });
+
     test('should successfully create call log with apiKey auth', async () => {
       // Arrange
       await UserModel.create(mockUser);

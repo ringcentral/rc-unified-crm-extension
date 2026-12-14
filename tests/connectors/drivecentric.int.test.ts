@@ -107,10 +107,12 @@ describe('DriveCentric Partner API v2 connector', () => {
 
     test('loads dynamic managed user options before login', async () => {
         token();
-        api().get(`${prefix}/user/list`).query(true).reply(200, { data: [staff] });
+        api().get(`${prefix}/user/list`).query(true).reply(200, { data: [staff, { ...staff, firstName: 'Pat', email: undefined,
+            identifiers: [{ type: 'CrmId', value: otherUserId }] }] });
         expect(await drivecentric.getManagedAuthOptions({ fieldConst: 'crmUserId', accountValues: { storeId: store } }))
-            .toEqual([{ value: crmUserId, label: 'Alex Sales (alex@example.com)' }]);
+            .toEqual([{ value: crmUserId, label: 'Alex Sales (alex@example.com)' }, { value: otherUserId, label: 'Pat Sales' }]);
         expect(await drivecentric.getManagedAuthOptions({ fieldConst: 'other', accountValues: {} })).toEqual([]);
+        expect(await drivecentric.getManagedAuthOptions({ fieldConst: 'crmUserId', accountValues: {} })).toEqual([]);
     });
 
     test('does not mistake a DMS GUID for a CRM GUID', async () => {
@@ -178,6 +180,15 @@ describe('DriveCentric Partner API v2 connector', () => {
         expect((await drivecentric.findContact({ user, phoneNumber: '101', isExtension: 'true' })).matchedContactInfo).toEqual([]);
         expect((await drivecentric.findContactWithName({ user, name: ' ' })).matchedContactInfo).toEqual([]);
         await expect(drivecentric.findContact({ user, phoneNumber: 'bad' })).rejects.toThrow('valid phone');
+    });
+
+    test('offers contact creation when a phone search finds no customer', async () => {
+        token();
+        api().get(`${prefix}/customers`).query(query({ offset: 0, phone: '4155551234' })).reply(200, { customers: [] });
+        await expect(drivecentric.findContact({ user, phoneNumber: '+14155551234' })).resolves.toMatchObject({
+            successful: true,
+            matchedContactInfo: [{ id: 'createNewContact', isNewContact: true }]
+        });
     });
 
     test('searches by first and last name', async () => {
@@ -319,13 +330,14 @@ describe('DriveCentric Partner API v2 connector', () => {
         } }) });
     });
 
-    test('omits the recording URL while the widget recording link is pending', async () => {
-        token();
-        calls(body => !('recordingUrl' in body) && !('status' in body)).reply(200, {});
-        await createCall({ callLog: createMockCallLog({ recording: {
-            link: '(pending...)', downloadUrl: 'https://media.ringcentral.com/content?signature=temporary'
-        } }) });
-    });
+    test.each(['(pending...)', 'http://media.example/audio.mp3', 'https://user:password@media.example/audio.mp3'])(
+        'omits unusable widget recording link %s', async link => {
+            token();
+            calls(body => !('recordingUrl' in body) && !('status' in body)).reply(200, {});
+            await createCall({ callLog: createMockCallLog({ recording: {
+                link, downloadUrl: 'https://media.ringcentral.com/content?signature=temporary'
+            } }) });
+        });
 
     test('updates from the saved snapshot and attaches only raw HTTPS recording downloads', async () => {
         token();
@@ -447,6 +459,156 @@ describe('DriveCentric Partner API v2 connector', () => {
         await expect(drivecentric.getCallLog({ user, callLogId: customerId })).rejects.toThrow('no call-read endpoint');
     });
 
+    describe('inbound call logging', () => {
+        const caller = '+14155551234';
+        const callerNumber = '4155551234';
+        const crmDealId = '55555555-5555-4555-8555-555555555555';
+        const partnerId = '66666666-6666-4666-8666-666666666666';
+        const otherCustomerId = '77777777-7777-4777-8777-777777777777';
+        const customer = { id: customerId, firstName: 'John', lastName: 'Smith', phones: [{ value: caller }] };
+        const summary = '- Note: Asked about a test drive';
+
+        function logInbound(selectedContact?, details = summary) {
+            return createCall({
+                callLog: createMockCallLog({ direction: 'Inbound', from: { phoneNumber: caller, name: caller },
+                    to: { phoneNumber: '+14155550001' }, duration: 120, recording: undefined }),
+                contactInfo: selectedContact,
+                composedLogDetails: details
+            });
+        }
+
+        function lookup(customers) {
+            return api().get(`${prefix}/customers`).query(query({ offset: '0', phone: callerNumber })).reply(200, { customers });
+        }
+
+        function deals() { return api().post(`${prefix}/deal/upsert`).query(query()); }
+
+        function dealResponse(buyerIdentifiers) {
+            return { deal: { identifiers: [{ type: 'CrmId', value: crmDealId }], customers: [{ identifiers: buyerIdentifiers }] } };
+        }
+
+        test.each([['Inbound', true], ['Outbound', false], [undefined, false]])(
+            'enables contact resolution for direction %s only when inbound', (direction, supported) => {
+                expect(drivecentric.canResolveCallLogContact({ callLog: { direction } })).toBe(supported);
+            });
+
+        test('creates a buyer and lead once, then resumes from confirmed writes after call and note failures', async () => {
+            token();
+            lookup([]);
+            deals().reply(200, (_uri, { deal }) => {
+                const [buyer] = deal.customers;
+                expect(deal).toMatchObject({ stage: 'Lead', source: { type: 'Phone' } });
+                expect(buyer).toMatchObject({ firstName: 'Unknown', lastName: 'Caller', isPrimaryBuyer: true,
+                    phones: [{ type: 'Mobile', value: callerNumber }] });
+                expect(buyer.identifiers).toEqual([{ type: 'PartnerId', value: expect.any(String) }]);
+                return dealResponse([...buyer.identifiers, { type: 'CrmId', value: customerId }]);
+            });
+            notes().reply(422, { message: 'Description is too long' });
+            const rejected = await logInbound({ id: 'createNewContact' });
+            expect(rejected.returnMessage).toMatchObject({ messageType: 'warning', message: expect.stringContaining('pinned note description') });
+            expect(rejected.logId).toBeUndefined();
+
+            notes().reply(200, (_uri, body) => {
+                expect(body).toEqual({ pinned: true, description: '<b>Call summary</b><br/><b>- Note:</b> Asked about a test drive' });
+                return { noteId: 'pinned-note' };
+            });
+            calls().reply(503, {});
+            await expect(logInbound()).rejects.toMatchObject({ response: { status: 503 } });
+
+            calls(body => body.crmCustomerId === customerId && body.direction === 'inbound').reply(200, {});
+            const saved = await logInbound();
+            expect(saved).toMatchObject({ resolvedContactId: customerId, logId: expect.any(String) });
+            const snapshot = await drivecentric.getCallLog({ user, callLogId: saved.logId });
+            expect(snapshot.callLogInfo.fullLogResponse.inbound).toMatchObject({ crmCustomerId: customerId, crmDealId, noteId: 'pinned-note' });
+
+            const startTime = '2024-01-15T10:01:00.000Z';
+            calls(body => body.callId === saved.logId && body.duration === 120 && body.startTime === startTime).reply(200, {});
+            await drivecentric.updateCallLog({ user, existingCallLog: { thirdPartyLogId: saved.logId }, startTime, duration: 'pending' });
+
+            const changedCustomer = await logInbound({ id: otherCustomerId });
+            expect(changedCustomer.returnMessage.message).toContain('already linked to a different DriveCentric customer');
+        });
+
+        test.each([
+            ['multiple phone matches without a selection', [{ ...customer }, { ...customer, id: otherCustomerId }], undefined, 'Multiple DriveCentric customers'],
+            ['a selected customer with no name to search', [], { id: customerId }, 'did not match the inbound number'],
+            ['a matched customer missing a last name', [{ ...customer, lastName: '' }], undefined, 'Complete the existing buyer'],
+        ])('stops before writing for %s', async (_label, customers, selection, warning) => {
+            token();
+            lookup(customers);
+            const result = await logInbound(selection);
+            expect(result.logId).toBeUndefined();
+            expect(result.returnMessage).toMatchObject({ messageType: 'warning', message: expect.stringContaining(warning) });
+        });
+
+        test('verifies a selected buyer by name and phone and sends existing CRM and partner IDs', async () => {
+            token();
+            lookup([]);
+            api().get(`${prefix}/customers`).query(query({ offset: '0', firstName: 'John', lastName: 'Smith' }))
+                .reply(200, { customers: [{ ...customer, customerType: 'Company', companyName: 'Example Motors', middleName: 'Lee',
+                    identifiers: [{ type: 'PartnerId', value: partnerId }] }] });
+            deals().reply(200, (_uri, { deal }) => {
+                expect(deal.customers).toEqual([{
+                    identifiers: [{ type: 'PartnerId', value: partnerId }, { type: 'CrmId', value: customerId }],
+                    type: 'Company', isPrimaryBuyer: true, companyName: 'Example Motors', firstName: 'John', middleName: 'Lee', lastName: 'Smith'
+                }]);
+                return dealResponse([{ type: 'CrmId', value: customerId }]);
+            });
+            calls(body => body.crmCustomerId === customerId && body.summary === '').reply(200, {});
+            await expect(logInbound(contactInfo, '')).resolves.toMatchObject({ resolvedContactId: customerId });
+        });
+
+        test('uses the just-created customer while DriveCentric search catches up', async () => {
+            token();
+            api().post(`${prefix}/customers`).query(query()).reply(201, { customer });
+            const { contactInfo: created } = await drivecentric.createContact({ user, phoneNumber: caller, newContactName: 'John Smith' });
+            lookup([]);
+            deals().reply(200, (_uri, { deal }) => {
+                expect(deal.customers[0]).toMatchObject({ firstName: 'John', lastName: 'Smith',
+                    identifiers: expect.arrayContaining([{ type: 'CrmId', value: created.id }]) });
+                return dealResponse([{ type: 'CrmId', value: created.id }]);
+            });
+            calls(body => body.crmCustomerId === created.id).reply(200, {});
+            await expect(logInbound(created, '')).resolves.toMatchObject({ resolvedContactId: created.id });
+        });
+
+        test('honors the customer saved by another worker between the deal lookup and write claim', async () => {
+            token();
+            lookup([customer]);
+            deals().reply(200, dealResponse([{ type: 'CrmId', value: customerId }]));
+            calls().reply(200, {});
+            await expect(logInbound(contactInfo, '')).resolves.toMatchObject({ resolvedContactId: customerId });
+
+            jest.spyOn(CacheModel, 'findByPk').mockResolvedValueOnce(null);
+            lookup([{ ...customer, id: otherCustomerId }]);
+            const result = await logInbound({ id: otherCustomerId }, '');
+            expect(result.logId).toBeUndefined();
+            expect(result.returnMessage.message).toContain('already linked to a different DriveCentric customer');
+        });
+
+        test.each([
+            ['a different buyer', [{ type: 'CrmId', value: otherCustomerId }], 'returned a different customer CRM ID'],
+            ['ambiguous CRM identifiers', [{ type: 'CrmId', value: customerId }, { type: 'CrmId', value: otherCustomerId }], 'ambiguous CrmId'],
+        ])('leaves a deal pending when the response contains %s', async (_label, identifiers, error) => {
+            token();
+            lookup([customer]);
+            deals().reply(200, dealResponse(identifiers));
+            await expect(logInbound(contactInfo)).rejects.toThrow(error);
+            const record = await CacheModel.findOne({ where: { userId: user.id, cacheKey: 'drivecentric-inbound-deal' } });
+            expect(record.status).toBe('pending');
+        });
+
+        test('leaves a note pending when the successful response omits its ID', async () => {
+            token();
+            lookup([customer]);
+            deals().reply(200, dealResponse([{ type: 'CrmId', value: customerId }]));
+            notes().reply(200, { noteId: ' ' });
+            await expect(logInbound()).rejects.toThrow('did not return a pinned note ID');
+            const record = await CacheModel.findOne({ where: { userId: user.id, cacheKey: 'drivecentric-inbound-note' } });
+            expect(record.status).toBe('pending');
+        });
+    });
+
     test('rejects invalid direction, duration and missing stable call identities', async () => {
         await expect(createCall({ callLog: createMockCallLog({ direction: 'invalid' }) })).rejects.toThrow('direction');
         await expect(createCall({ callLog: createMockCallLog({ duration: -1 }) })).rejects.toThrow('non-negative');
@@ -462,6 +624,30 @@ describe('DriveCentric Partner API v2 connector', () => {
             expect(result.logId).toBeUndefined();
             expect(result.returnMessage).toMatchObject({ messageType: 'warning', message: expect.stringContaining('source') });
         }
+    });
+
+    test('recovers the destination from the call leg matching the direction and source', async () => {
+        const from = { phoneNumber: '+14155550001' };
+        const matchingLeg = { direction: 'Outbound', from, to: { phoneNumber: '+14155551234' } };
+        const legs = [
+            { ...matchingLeg, direction: 'Inbound' },
+            { ...matchingLeg, from: { phoneNumber: '+14155550002' } },
+            { ...matchingLeg, to: {} },
+            matchingLeg
+        ];
+        token();
+        calls(body => body.sourcePhoneNumber === '4155550001' && body.destinationPhoneNumber === '4155551234').reply(200, {});
+        const result = await createCall({ callLog: createMockCallLog({ from, to: undefined, direction: 'Outbound', legs, recording: undefined }) });
+        expect(result.logId).toEqual(expect.any(String));
+    });
+
+    test('rejects an update when the saved phone numbers are invalid', async () => {
+        token();
+        calls().reply(200, {});
+        const { logId } = await createCall();
+        const saved = await CacheModel.findOne({ where: { userId: user.id, cacheKey: 'drivecentric-call' } });
+        await saved.update({ data: { ...saved.data, body: { ...saved.data.body, destinationPhoneNumber: '101' } } });
+        await expect(drivecentric.updateCallLog({ user, existingCallLog: { thirdPartyLogId: logId } })).rejects.toThrow('valid 10-digit phone numbers');
     });
 
     test('resolves assigned CRM users from admin mappings', async () => {
@@ -581,6 +767,15 @@ describe('DriveCentric Partner API v2 connector', () => {
         const message = createMockMessage({ type: 'MMS', attachments: [{ type: 'MmsAttachment', contentType: 'image/png' }] });
         await expect(drivecentric.createMessageLog({ user, contactInfo, messages: [message], sharedSMSLogContent: { body: 'History' } }))
             .rejects.toThrow('Log those messages individually');
+    });
+
+    test.each([
+        [{ to: [{}, {}] }, 'one-to-one SMS/MMS'],
+        [{ id: '' }, 'stable RingCentral message'],
+    ])('rejects invalid selected messages (%j)', async (messageOverrides, error) => {
+        const message = createMockMessage(messageOverrides);
+        await expect(drivecentric.createMessageLog({ user, contactInfo, messages: [message], sharedSMSLogContent: { body: 'History' } }))
+            .rejects.toThrow(error);
     });
 
     test('rejects conversation summaries, fax, voicemail, missing IDs and group texts', async () => {
