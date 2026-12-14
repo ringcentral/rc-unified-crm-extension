@@ -860,7 +860,6 @@ async function createCallLog({ user, contactInfo, authHeader, callLog, additiona
             message: composedLogDetails,
             completedDate: callEndTime.format('YYYY-MM-DD')
         };
-        console.log({m:"COntact info is", contactInfo});
         if (contactInfo.type?.toUpperCase() === 'CONTACT') {
             const contactInfoRes = await axios.get(`https://${user.hostname.split(".")[0]}.suitetalk.api.netsuite.com/services/rest/record/v1/contact/${contactInfo.id}`, {
                 headers: { 'Authorization': authHeader }

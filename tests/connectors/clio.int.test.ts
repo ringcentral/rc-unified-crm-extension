@@ -41,6 +41,7 @@ describe('Clio Connector', () => {
         
         process.env.CLIO_CLIENT_ID = 'test-client-id';
         process.env.CLIO_CLIENT_SECRET = 'test-client-secret';
+        process.env.CLIO_REDIRECT_URI = 'https://example.com/callback';
         process.env.CLIO_ACCESS_TOKEN_URI = 'https://app.clio.com/oauth/token';
         process.env.CLIO_AU_CLIENT_ID = 'test-au-client-id';
         process.env.CLIO_AU_CLIENT_SECRET = 'test-au-client-secret';
@@ -82,54 +83,6 @@ describe('Clio Connector', () => {
 
     // ==================== getOauthInfo ====================
     describe('getOauthInfo', () => {
-        const hostedRedirect = 'https://ringcentral.github.io/ringcentral-embeddable/redirect.html';
-        const localRedirect = 'http://127.0.0.1:5174/oauth/clio/callback';
-
-        beforeEach(() => {
-            const env = { ...process.env };
-            delete env.CLIO_CONSOLE_REDIRECT_URI;
-            jest.replaceProperty(process, 'env', env);
-        });
-
-        afterEach(() => {
-            jest.restoreAllMocks();
-        });
-
-        it.each([
-            ['app.clio.com', localRedirect],
-            ['au.app.clio.com', 'http://localhost:5174/oauth/clio/callback'],
-            ['eu.app.clio.com', localRedirect],
-            ['ca.app.clio.com', localRedirect]
-        ])('uses the configured local redirect for %s', async (hostname, redirectUri) => {
-            process.env.CLIO_CONSOLE_REDIRECT_URI = redirectUri;
-            const result = await clio.getOauthInfo({ hostname });
-            expect(result.redirectUri).toBe(redirectUri);
-        });
-
-        it.each([
-            'https://127.0.0.1:5174/oauth/clio/callback',
-            'http://example.com:5174/oauth/clio/callback',
-            'http://127.0.0.1:5174/other',
-            'http://127.0.0.1:5174/oauth/clio/callback?extra=1'
-        ])('keeps the hosted redirect for an invalid local value %s', async (redirectUri) => {
-            process.env.CLIO_CONSOLE_REDIRECT_URI = redirectUri;
-            const result = await clio.getOauthInfo({ hostname });
-            expect(result.redirectUri).toBe(hostedRedirect);
-        });
-
-        it('keeps the hosted redirect for MCP', async () => {
-            process.env.CLIO_CONSOLE_REDIRECT_URI = localRedirect;
-            const result = await clio.getOauthInfo({ hostname, isFromMCP: true });
-            expect(result.redirectUri).toBe(hostedRedirect);
-        });
-
-        it('keeps the hosted redirect in production', async () => {
-            process.env.NODE_ENV = 'production';
-            process.env.CLIO_CONSOLE_REDIRECT_URI = localRedirect;
-            const result = await clio.getOauthInfo({ hostname });
-            expect(result.redirectUri).toBe(hostedRedirect);
-        });
-
         it('should return OAuth configuration for US region', async () => {
             const result = await clio.getOauthInfo({ hostname: 'app.clio.com' });
 

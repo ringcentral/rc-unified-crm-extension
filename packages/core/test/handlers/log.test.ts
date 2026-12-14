@@ -608,8 +608,11 @@ describe('Log Handler', () => {
       };
       connectorRegistry.getConnector.mockReturnValue(mockConnector);
       composeCallLog.mockReturnValue('Composed log details');
-      const incomingData = { ...mockIncomingData,
-        recordingUrl: 'https://media.example/recording.mp3', recordingDownloadLink: 'https://media.example/download.mp3' };
+      const incomingData = {
+        ...mockIncomingData,
+        recordingUrl: 'https://media.example/recording.mp3',
+        recordingDownloadLink: 'https://media.example/download.mp3'
+      };
 
       // Act
       const result = await logHandler.createCallLog({
@@ -625,10 +628,12 @@ describe('Log Handler', () => {
       expect(result.logId).toBe('new-log-123');
       expect(mockConnector.getBasicAuth).toHaveBeenCalledWith({ apiKey: 'test-access-token' });
       expect(mockConnector.createCallLog).toHaveBeenCalledWith(expect.objectContaining({
-        recordingUrl: incomingData.recordingUrl,
-        recordingDownloadLink: incomingData.recordingDownloadLink,
+        callLog: incomingData.logInfo,
         activityCompletionReady: true
       }));
+      const [createParams] = mockConnector.createCallLog.mock.calls[0];
+      expect(createParams).not.toHaveProperty('recordingUrl');
+      expect(createParams).not.toHaveProperty('recordingDownloadLink');
 
       // Verify call log was saved to database
       const savedLog = await CallLogModel.findOne({ where: { sessionId: 'session-123' } });
