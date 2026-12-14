@@ -1,4 +1,68 @@
 {
+    "2.1.9": {
+        "global": [
+            {
+                "type": "New",
+                "description": "Select call categories during RingCX wrap-up. RingCX prompts you to select a category from each required group before submitting."
+            },
+            {
+                "type": "New",
+                "description": "Connectors using Proxy mode can now sync scheduled call-backs with their CRM when users create, edit, complete, or delete them."
+            },
+            {
+                "type": "Better",
+                "description": "App Connect session tokens now last four weeks and renew on the next request once they are a week old, helping server-side logging continue after periods of inactivity."
+            },
+            {
+                "type": "Better",
+                "description": "Generate and download an error report from the Support page for any CRM. App Connect also uploads the report when the connector supports uploads."
+            },
+            {
+                "type": "Fix",
+                "description": "The click-to-dial widget closes when a page update removes or replaces the phone number you’re hovering over."
+            }
+        ],
+        "bullhorn": [
+            {
+                "type": "Fix",
+                "description": "Bullhorn contact records open correctly from App Connect."
+            },
+            {
+                "type": "Fix",
+                "description": "Temporary network or server errors no longer disconnect Bullhorn. The automatic reconnect window opens at most once an hour."
+            }
+        ]
+    },
+    "2.0.9": {
+        "global": [
+            {
+                "type": "New",
+                "description": "Connectors using Proxy mode can now sync scheduled call-backs with their CRM when users create, edit, complete, or delete them."
+            },
+            {
+                "type": "Better",
+                "description": "App Connect session tokens now last four weeks and renew on the next request once they are a week old, helping server-side logging continue after periods of inactivity."
+            },
+            {
+                "type": "Better",
+                "description": "Generate and download an error report from the Support page for any CRM. App Connect also uploads the report when the connector supports uploads."
+            },
+            {
+                "type": "Fix",
+                "description": "The click-to-dial widget closes when a page update removes or replaces the phone number you’re hovering over."
+            }
+        ],
+        "bullhorn": [
+            {
+                "type": "Fix",
+                "description": "Bullhorn contact records open correctly from App Connect."
+            },
+            {
+                "type": "Fix",
+                "description": "Temporary network or server errors no longer disconnect Bullhorn. The automatic reconnect window opens at most once an hour."
+            }
+        ]
+    },
     "2.1.8": {
         "global": [
             {
