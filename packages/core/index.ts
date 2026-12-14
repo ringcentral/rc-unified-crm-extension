@@ -2678,7 +2678,15 @@ function createCoreRouter() {
                 }
                 const { id: userId, platform } = decodedToken;
                 platformName = platform;
-                const { successful, logId, contactId, returnMessage, extraDataTracking, isRevokeUserSession } = await logCore.createCallLog({ jwtToken, platform, userId, incomingData: req.body, hashedAccountId: hashedAccountId ?? util.getHashValue(req.body.logInfo?.accountId, process.env.HASH_KEY), isFromSSCL: userAgent === 'SSCL' });
+                const { successful, logId, contactId, returnMessage, extraDataTracking, isRevokeUserSession } = await logCore.createCallLog({
+                    jwtToken,
+                    platform,
+                    userId,
+                    incomingData: req.body,
+                    analyticsIdentity: { accountId: hashedAccountId, extensionId: hashedExtensionId, rcAccountIdRaw, rcExtensionIdRaw, userAgent, eventAddedVia },
+                    hashedAccountId: hashedAccountId ?? util.getHashValue(req.body.logInfo?.accountId, process.env.HASH_KEY),
+                    isFromSSCL: userAgent === 'SSCL'
+                });
                 if (isRevokeUserSession) {
                     sendCrmSessionRevokeResponse(res, tracer, { successful, returnMessage });
                     success = false;
