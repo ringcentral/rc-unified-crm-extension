@@ -121,7 +121,7 @@ function tracking(response) {
 
 function feedback(message, messageType = 'success') { return { message, messageType, ttl: 3000 }; }
 
-async function pages(user, path, property, params = {}) {
+async function pages(user, path, property, params) {
     const entries: any[] = [];
     let extraDataTracking = {};
     for (let offset = 0; ; offset += 50) {
