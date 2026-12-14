@@ -716,9 +716,9 @@ async function createCallLog({ platform, userId, incomingData, hashedAccountId, 
                 authHeader = `Basic ${basicAuth}`;
                 break;
         }
-        const contactNumber = callLog.direction === 'Inbound' ? callLog.from.phoneNumber : callLog.to.phoneNumber;
+        const contactNumber = callLog.direction === 'Inbound' ? callLog.from?.phoneNumber : callLog.to?.phoneNumber;
         const contactId = incomingData.contactId;
-        if (!contactId || contactId === 0) {
+        if ((!contactId || contactId === 0) && !platformModule.canResolveCallLogContact?.({ callLog })) {
             return {
                 successful: false,
                 returnMessage: {
@@ -772,7 +772,7 @@ async function createCallLog({ platform, userId, incomingData, hashedAccountId, 
             });
         }
 
-        let { logId, returnMessage, extraDataTracking } = await platformModule.createCallLog({
+        let { logId, returnMessage, extraDataTracking, resolvedContactId } = await platformModule.createCallLog({
             user,
             contactInfo,
             authHeader,
@@ -809,7 +809,7 @@ async function createCallLog({ platform, userId, incomingData, hashedAccountId, 
                     platform,
                     thirdPartyLogId: logId,
                     userId,
-                    contactId
+                    contactId: resolvedContactId ?? contactId
                 });
                 await releaseCallLogCreateClaim(claim);
                 claim = null;
@@ -843,6 +843,7 @@ async function createCallLog({ platform, userId, incomingData, hashedAccountId, 
             return {
                 successful: !!logId,
                 logId,
+                ...(resolvedContactId ? { contactId: resolvedContactId } : {}),
                 returnMessage: mergePluginWarnings({ returnMessage, warningMessages: pluginWarnings }),
                 extraDataTracking
             };
@@ -1091,6 +1092,7 @@ async function updateCallLog({ platform, userId, incomingData, hashedAccountId, 
                 authHeader,
                 recordingLink: incomingData.recordingLink,
                 recordingDownloadLink: incomingData.recordingDownloadLink,
+                ...(incomingData.recordingUrl !== undefined && { recordingUrl: incomingData.recordingUrl }),
                 voicemailLink: incomingData.voicemailLink,
                 voicemailMessageId: incomingData.voicemailMessageId,
                 subject: incomingData.subject,
@@ -1098,6 +1100,7 @@ async function updateCallLog({ platform, userId, incomingData, hashedAccountId, 
                 startTime: incomingData.startTime,
                 duration: incomingData.duration,
                 result: incomingData.result,
+                ...(incomingData.status !== undefined && { status: incomingData.status }),
                 aiNote: incomingData.aiNote,
                 transcript: incomingData.transcript,
                 legs: incomingData.legs || [],

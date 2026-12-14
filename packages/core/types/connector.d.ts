@@ -5,6 +5,7 @@ export type ConnectorInterfaceFunction = (...args: any[]) => unknown;
 
 export interface ConnectorImplementation {
   createCallLog?: ConnectorInterfaceFunction;
+  canResolveCallLogContact?: (params: { callLog: import('./logging').RingCentralCallLog }) => boolean;
   updateCallLog?: ConnectorInterfaceFunction;
   getAuthType?: ConnectorInterfaceFunction;
   validateApiKeyLogin?: ValidateApiKeyLogin;

@@ -973,9 +973,24 @@ describe('Core router broad route coverage', () => {
   test('serves call-log, disposition, and message-log routes', async () => {
     expect((await request(app).post('/callLog/cacheNote').query(authQuery()).send({ sessionId: 's1', note: 'note' })).body.successful).toBe(true);
     expect((await request(app).get('/callLog').query({ ...authQuery(), sessionIds: 's1', requireDetails: 'true' })).body.logs).toEqual([{ sessionId: 'session-1' }]);
-    const callLogResponse = await request(app).post('/callLog').query(authQuery()).send({ logInfo: { accountId: 'acc' } });
+    const callLogResponse = await request(app).post('/callLog').query(authQuery())
+      .set('rc-account-id', 'hashed-account')
+      .set('rc-extension-id', 'hashed-extension')
+      .set('rc-analytics-account-id', '900')
+      .set('rc-analytics-extension-id', '101')
+      .set('User-Agent', 'SSCL')
+      .send({ logInfo: { accountId: 'acc' } });
     expect(callLogResponse.body.logId).toBe('log-1');
     expect(() => CallLogMutationResponseSchema.parse(callLogResponse.body)).not.toThrow();
+    expect(logCore.createCallLog).toHaveBeenCalledWith(expect.objectContaining({
+      analyticsIdentity: expect.objectContaining({
+        accountId: 'hashed-account',
+        extensionId: 'hashed-extension',
+        rcAccountIdRaw: '900',
+        rcExtensionIdRaw: '101',
+        userAgent: 'SSCL',
+      }),
+    }));
     expect((await request(app).patch('/callLog').query(authQuery()).send({ accountId: 'acc' })).body.updatedNote).toBe('updated');
     expect((await request(app).put('/callDisposition').query(authQuery()).send({
       sessionId: 's1',

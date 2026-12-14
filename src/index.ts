@@ -11,6 +11,7 @@ const jwt = /** @type {any} */ (require('@app-connect/core/lib/jwt'));
 const axios = /** @type {any} */ (require('axios'));
 const bullhorn = /** @type {any} */ (require('./connectors/bullhorn'));
 const clio = /** @type {any} */ (require('./connectors/clio'));
+const drivecentric = require('./connectors/drivecentric');
 const googleSheets = /** @type {any} */ (require('./connectors/googleSheets'));
 const insightly = /** @type {any} */ (require('./connectors/insightly'));
 const netsuite = /** @type {any} */ (require('./connectors/netsuite'));
@@ -49,6 +50,7 @@ connectorRegistry.setReleaseNotes(require('./releaseNotes.json'));
 
 connectorRegistry.registerConnector('bullhorn', bullhorn);
 connectorRegistry.registerConnector('clio', clio);
+connectorRegistry.registerConnector('drivecentric', drivecentric);
 connectorRegistry.registerConnector('googleSheets', googleSheets);
 connectorRegistry.registerConnector('insightly', insightly);
 connectorRegistry.registerConnector('netsuite', netsuite);
