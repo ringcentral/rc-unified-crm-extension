@@ -45,8 +45,7 @@ function sendInternalServerError(res, error, message) {
 }
 
 // Register connectors
-const connectorManifest = require('./connectors/manifest.json');
-connectorRegistry.setDefaultManifest(connectorManifest);
+connectorRegistry.setDefaultManifest(require('./connectors/manifest.json'));
 connectorRegistry.setReleaseNotes(require('./releaseNotes.json'));
 
 connectorRegistry.registerConnector('bullhorn', bullhorn);
@@ -59,14 +58,6 @@ connectorRegistry.registerConnector('pipedrive', pipedrive);
 connectorRegistry.registerConnector('redtail', redtail);
 connectorRegistry.registerConnector('vinsolutions', vinsolutions);
 connectorRegistry.registerConnector('proxy', proxyConnector);
-
-const driveCentricPlatformId = process.env.DRIVECENTRIC_PLATFORM_ID?.trim();
-if (driveCentricPlatformId && driveCentricPlatformId !== 'drivecentric') {
-    if (driveCentricPlatformId === 'default' || connectorRegistry.isRegistered(driveCentricPlatformId)) {
-        throw new Error('DRIVECENTRIC_PLATFORM_ID must be a distinct connector identifier.');
-    }
-    connectorRegistry.registerConnector(driveCentricPlatformId, drivecentric);
-}
 
 // Create Express app with core functionality
 const app = createCoreApp();

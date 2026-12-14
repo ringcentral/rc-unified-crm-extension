@@ -26,11 +26,10 @@ origin and separate production credentials from DriveCentric before changing
 environments. Only HTTPS API origins under `drivecentric.io` are accepted. The CRM
 hostname entered in the extension is never used as an API destination.
 
-To use a private Developer Console profile, set `DRIVECENTRIC_PLATFORM_ID` to
-the profile's complete Unique Identifier and restart the App Connect server. The
-server registers that identifier alongside `drivecentric`. Use the local server's
-active tunnel URL in the private profile. Developer Console supplies the connector
-manifest and its authentication field definitions.
+Use `drivecentric` as the Developer Console profile's **Unique identifier**.
+For local development, use the App Connect server's active tunnel URL in the
+private profile. Developer Console supplies the connector manifest and its
+authentication field definitions.
 
 ### Connect to DriveCentric
 

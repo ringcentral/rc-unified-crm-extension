@@ -9,7 +9,7 @@ describe('DriveCentric app-level lifecycle', () => {
     const storeId = '55555555-5555-4555-8555-555555555555';
     const crmUserId = '66666666-6666-4666-8666-666666666666';
     const customerId = '77777777-7777-4777-8777-777777777777';
-    const platform = 'drivecentric_test_local';
+    const platform = 'drivecentric';
     const userId = `${storeId}-${crmUserId}-${platform}`;
     const prefix = `/api/stores/${storeId}`;
     const previousEnv = { ...process.env };
@@ -21,7 +21,6 @@ describe('DriveCentric app-level lifecycle', () => {
         process.env.DRIVECENTRIC_CLIENT_ID = 'e2e-drivecentric-client';
         process.env.DRIVECENTRIC_CLIENT_SECRET = 'e2e-drivecentric-secret';
         process.env.DRIVECENTRIC_API_BASE_URL = base;
-        process.env.DRIVECENTRIC_PLATFORM_ID = platform;
         harness = require('./support/serverHarness');
         ({ server, client } = await harness.startServer());
     });
@@ -31,7 +30,7 @@ describe('DriveCentric app-level lifecycle', () => {
         await MessageLogModel.destroy({ where: { userId } });
         await harness.cleanE2EData({ userIds: [userId], rcAccountIds: ['drivecentric-e2e-account'] });
         await harness.stopServer(server);
-        for (const key of ['DRIVECENTRIC_CLIENT_ID', 'DRIVECENTRIC_CLIENT_SECRET', 'DRIVECENTRIC_API_BASE_URL', 'DRIVECENTRIC_PLATFORM_ID']) {
+        for (const key of ['DRIVECENTRIC_CLIENT_ID', 'DRIVECENTRIC_CLIENT_SECRET', 'DRIVECENTRIC_API_BASE_URL']) {
             if (previousEnv[key] === undefined) delete process.env[key];
             else process.env[key] = previousEnv[key];
         }
@@ -39,15 +38,13 @@ describe('DriveCentric app-level lifecycle', () => {
 
     afterEach(() => { expect(nock.pendingMocks()).toEqual([]); nock.cleanAll(); });
 
-    test('registers both DriveCentric connector IDs without a local manifest', async () => {
-        for (const platformName of ['drivecentric', platform]) {
-            const interfaces = await client.get('/implementedInterfaces', { params: { platform: platformName } });
-            expect(interfaces.status).toBe(200);
-            expect(interfaces.data.getManagedAuthOptions).toBe(true);
-            expect(interfaces.data.canResolveCallLogContact).toBe(true);
-            const response = await client.get('/crmManifest', { params: { platformName } });
-            expect(response.status).toBe(400);
-        }
+    test('registers DriveCentric under the Developer Console identifier', async () => {
+        const interfaces = await client.get('/implementedInterfaces', { params: { platform } });
+        expect(interfaces.status).toBe(200);
+        expect(interfaces.data.getManagedAuthOptions).toBe(true);
+        expect(interfaces.data.canResolveCallLogContact).toBe(true);
+        const response = await client.get('/crmManifest', { params: { platformName: platform } });
+        expect(response.status).toBe(400);
         const defaultResponse = await client.get('/crmManifest');
         expect(defaultResponse.status).toBe(200);
         expect(defaultResponse.data.platforms).not.toHaveProperty('drivecentric');
