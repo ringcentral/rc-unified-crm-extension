@@ -2696,7 +2696,7 @@ function createCoreRouter() {
                         extraData = extraDataTracking;
                     }
                     const response = { successful, logId, ...(contactId ? { contactId } : {}), returnMessage } satisfies CallLogMutationResponse;
-                    res.status(200).send(wrapDebugResponse(tracer, response));
+                    res.status(200).json(wrapDebugResponse(tracer, response));
                     success = true;
                 }
             }
