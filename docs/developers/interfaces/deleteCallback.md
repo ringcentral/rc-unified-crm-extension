@@ -32,9 +32,9 @@ A delete has no request body, so `callback` has no phone number. Find the CRM re
 
 | Field | Description |
 | --- | --- |
-| `returnMessage` | Optional UI feedback. |
+| `returnMessage` | Optional feedback that App Connect includes in the API response. |
 
-Return `{ successful: false, returnMessage }` or throw when the CRM delete fails. App Connect keeps the local deletion and shows a warning. The call-back request still succeeds.
+Return `{ successful: false, returnMessage }` or throw when the CRM delete fails. App Connect keeps the local deletion and includes a warning in the successful API response.
 
 `GET /calldown` does not call `createCallback`, `updateCallback`, `markCalledCallback`, or `deleteCallback`.
 

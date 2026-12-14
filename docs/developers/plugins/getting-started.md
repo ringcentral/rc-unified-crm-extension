@@ -13,7 +13,7 @@ This guide registers a plugin in the Developer Console, scaffolds a plugin serve
 
 ## Prerequisites
 
-- Node.js 20 or newer
+- Node.js 22 or newer to run the App Connect CLI
 - A RingCentral account for the Developer Console and App Connect extension, with App Connect admin rights for the install step
 - A public HTTPS tunnel when the Core server runs in production, or when it cannot reach the local plugin directly
 

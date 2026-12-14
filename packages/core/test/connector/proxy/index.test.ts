@@ -536,6 +536,129 @@ describe('proxy connector - more coverage', () => {
     expect(args2.url).toMatch(/\/activities\/M1$/);
   });
 
+  describe('call-back operations', () => {
+    const user = { accessToken: 't', platformAdditionalInfo: { proxyId: 'p1' } };
+    const callback = {
+      id: 'cb1',
+      contactId: 'c1',
+      contactType: 'contact',
+      phoneNumber: '+16505550100',
+      status: 'scheduled',
+      scheduledAt: '2026-12-14T15:00:00.000Z',
+      lastCallAt: null,
+    };
+    const proxyConfig = {
+      auth: { type: 'apiKey' },
+      requestDefaults: { baseUrl: 'https://api.example.com/v1' },
+      operations: {
+        createCallback: {
+          method: 'POST',
+          url: '/tasks',
+          body: {
+            contact_id: '{{contactId}}',
+            phone: '{{phoneNumber}}',
+            due_at: '{{callback.scheduledAt}}',
+            staff_id: '{{user.platformAdditionalInfo.proxyId}}',
+          },
+          responseMapping: { idPath: 'body.task.id' },
+        },
+        updateCallback: {
+          method: 'PATCH',
+          url: '/tasks/{{thirdPartyId}}',
+          body: { due_at: '{{scheduledAt}}', previous_due_at: '{{previous.scheduledAt}}' },
+        },
+        markCalledCallback: { method: 'POST', url: '/tasks/{{thirdPartyId}}/complete' },
+        deleteCallback: { method: 'DELETE', url: '/tasks/{{thirdPartyId}}' },
+      },
+    };
+
+    test('createCallback sends mapped request and returns thirdPartyId', async () => {
+      axios.mockResolvedValueOnce({ data: { task: { id: 77 } } });
+      const result = await proxy.createCallback({ user, authHeader: 'x', proxyConfig, callback });
+      expect(result.thirdPartyId).toBe('77');
+      expect(result.returnMessage.messageType).toBe('success');
+      const args = axios.mock.calls[0][0];
+      expect(args.method).toBe('POST');
+      expect(args.url).toBe('https://api.example.com/v1/tasks');
+      expect(args.data).toEqual({
+        contact_id: 'c1',
+        phone: '+16505550100',
+        due_at: '2026-12-14T15:00:00.000Z',
+        staff_id: 'p1',
+      });
+    });
+
+    test('createCallback loads the stored config and defaults idPath to body.id', async () => {
+      Connector.getProxyConfig.mockResolvedValue({
+        ...proxyConfig,
+        operations: { createCallback: { method: 'POST', url: '/tasks' } },
+      });
+      axios.mockResolvedValueOnce({ data: { id: 'T9' } });
+      const result = await proxy.createCallback({ user, authHeader: 'x', callback });
+      expect(Connector.getProxyConfig).toHaveBeenCalledWith('p1');
+      expect(result.thirdPartyId).toBe('T9');
+    });
+
+    test('createCallback returns no thirdPartyId when the response has no id', async () => {
+      axios.mockResolvedValueOnce({ data: {} });
+      const result = await proxy.createCallback({ user, authHeader: 'x', proxyConfig, callback });
+      expect(result.thirdPartyId).toBeUndefined();
+    });
+
+    test('createCallback propagates upstream failures', async () => {
+      axios.mockRejectedValueOnce(new Error('crm down'));
+      await expect(proxy.createCallback({ user, authHeader: 'x', proxyConfig, callback }))
+        .rejects.toThrow('crm down');
+    });
+
+    test('update, markCalled, and delete call the configured endpoints', async () => {
+      axios.mockResolvedValue({ data: {} });
+      const previous = { ...callback, scheduledAt: '2026-12-13T15:00:00.000Z' };
+
+      const updated = await proxy.updateCallback({ user, authHeader: 'x', proxyConfig, callback, previous, thirdPartyId: '77' });
+      expect(updated.returnMessage.message).toMatch(/updated/i);
+      expect(axios.mock.calls[0][0].method).toBe('PATCH');
+      expect(axios.mock.calls[0][0].url).toBe('https://api.example.com/v1/tasks/77');
+      expect(axios.mock.calls[0][0].data).toEqual({
+        due_at: '2026-12-14T15:00:00.000Z',
+        previous_due_at: '2026-12-13T15:00:00.000Z',
+      });
+
+      const called = await proxy.markCalledCallback({ user, authHeader: 'x', proxyConfig, callback, previous, thirdPartyId: '77' });
+      expect(called.returnMessage.message).toMatch(/called/i);
+      expect(axios.mock.calls[1][0].url).toBe('https://api.example.com/v1/tasks/77/complete');
+
+      const deleted = await proxy.deleteCallback({ user, authHeader: 'x', proxyConfig, callback, thirdPartyId: '77' });
+      expect(deleted.returnMessage.message).toMatch(/deleted/i);
+      expect(axios.mock.calls[2][0].method).toBe('DELETE');
+      expect(axios.mock.calls[2][0].url).toBe('https://api.example.com/v1/tasks/77');
+    });
+
+    test('update, markCalled, and delete skip the CRM when there is no thirdPartyId', async () => {
+      for (const fn of ['updateCallback', 'markCalledCallback', 'deleteCallback']) {
+        // eslint-disable-next-line no-await-in-loop
+        await expect(proxy[fn]({ user, authHeader: 'x', proxyConfig, callback, thirdPartyId: null })).resolves.toEqual({});
+      }
+      expect(axios).not.toHaveBeenCalled();
+    });
+
+    test('all call-back operations are skipped silently when not configured', async () => {
+      const bare = { auth: { type: 'apiKey' }, operations: {} };
+      await expect(proxy.createCallback({ user, authHeader: 'x', proxyConfig: bare, callback })).resolves.toEqual({});
+      for (const fn of ['updateCallback', 'markCalledCallback', 'deleteCallback']) {
+        // eslint-disable-next-line no-await-in-loop
+        await expect(proxy[fn]({ user, authHeader: 'x', proxyConfig: bare, callback, thirdPartyId: '77' })).resolves.toEqual({});
+      }
+      expect(axios).not.toHaveBeenCalled();
+    });
+
+    test('operations are skipped when no proxy config can be loaded', async () => {
+      Connector.getProxyConfig.mockResolvedValue(null);
+      await expect(proxy.createCallback({ user: {}, authHeader: 'x', callback })).resolves.toEqual({});
+      expect(axios).not.toHaveBeenCalled();
+    });
+  });
+
   test('upsertCallDisposition returns Not supported when op missing', async () => {
     Connector.getProxyConfig.mockResolvedValue(sampleConfig);
     const res = await proxy.upsertCallDisposition({

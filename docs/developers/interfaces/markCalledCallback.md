@@ -44,9 +44,9 @@ Use `thirdPartyId` to find the CRM record. `callback.id` remains the App Connect
 
 | Field | Description |
 | --- | --- |
-| `returnMessage` | Optional UI feedback. |
+| `returnMessage` | Optional feedback that App Connect includes in the API response. |
 
-Return `{ successful: false, returnMessage }` or throw when the CRM write fails. App Connect keeps the local change and shows a warning. The call-back request still succeeds.
+Return `{ successful: false, returnMessage }` or throw when the CRM write fails. App Connect keeps the local status change and includes a warning in the successful API response.
 
 ## Reference
 

@@ -18,7 +18,15 @@ const CRM_ERROR_CODE = {
     SESSION_INVALID: 'CRM_SESSION_INVALID'
 } as const;
 
+// App Connect JWT lifetime and refresh timing. A token lives 4 weeks and is rotated (returned in
+// `x-refreshed-jwt-token`) on any request made once it is at least 1 week old, so a caller such as
+// server-side logging can be idle for up to 3 weeks before its stored token expires.
+const JWT_LIFETIME_SECONDS = 28 * 24 * 60 * 60; // 4 weeks
+const JWT_REFRESH_AFTER_SECONDS = 7 * 24 * 60 * 60; // 1 week
+
 export {
     CRM_ERROR_CODE,
+    JWT_LIFETIME_SECONDS,
+    JWT_REFRESH_AFTER_SECONDS,
     LOG_DETAILS_FORMAT_TYPE
 };

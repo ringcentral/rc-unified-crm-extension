@@ -77,7 +77,7 @@ describe('Core Router JWT normalization', () => {
         return { id: 'user-1', platform: 'testCRM', exp: nowSeconds + 60 };
       }
       if (token === 'new-token') {
-        return { id: 'user-1', platform: 'testCRM', exp: nowSeconds + (14 * 24 * 60 * 60) };
+        return { id: 'user-1', platform: 'testCRM', exp: nowSeconds + (28 * 24 * 60 * 60) };
       }
       return null;
     });
@@ -131,6 +131,53 @@ describe('Core Router JWT normalization', () => {
     nowSpy.mockRestore();
   });
 
+  describe('refresh timing for 4-week tokens', () => {
+    const DAY = 24 * 60 * 60;
+    const nowMs = 1700000000000;
+    const nowSeconds = Math.floor(nowMs / 1000);
+    let nowSpy;
+
+    beforeEach(() => {
+      nowSpy = jest.spyOn(Date, 'now').mockReturnValue(nowMs);
+      jwt.generateJwt.mockReturnValue('new-token');
+    });
+
+    afterEach(() => {
+      nowSpy.mockRestore();
+    });
+
+    test.each([
+      ['a fresh token (28 days left)', 28 * DAY, false],
+      ['a token just under 1 week old', 21 * DAY + 60, false],
+      ['a token exactly 1 week old', 21 * DAY, true],
+      ['a legacy 2-week token', 14 * DAY, true],
+    ])('%s refreshed: %s', async (_label, timeLeft, shouldRefresh) => {
+      jwt.decodeJwt.mockImplementation((token) => {
+        if (token === 'old-token') {
+          return { id: 'user-1', platform: 'testCRM', exp: nowSeconds + timeLeft };
+        }
+        if (token === 'new-token') {
+          return { id: 'user-1', platform: 'testCRM', exp: nowSeconds + 28 * DAY };
+        }
+        return null;
+      });
+      const app = buildApp();
+
+      const response = await request(app)
+        .get('/isAlive')
+        .set('Authorization', 'Bearer old-token');
+
+      expect(response.status).toBe(200);
+      if (shouldRefresh) {
+        expect(response.headers['x-refreshed-jwt-token']).toBe('new-token');
+        expect(jwt.generateJwt).toHaveBeenCalledWith({ id: 'user-1', platform: 'testCRM' });
+      } else {
+        expect(response.headers['x-refreshed-jwt-token']).toBeUndefined();
+        expect(jwt.generateJwt).not.toHaveBeenCalled();
+      }
+    });
+  });
+
   test('should refresh near-expiry bearer token and expose header', async () => {
     const nowMs = 1700000000000;
     const nowSeconds = Math.floor(nowMs / 1000);
@@ -140,7 +187,7 @@ describe('Core Router JWT normalization', () => {
         return { id: 'user-1', platform: 'testCRM', exp: nowSeconds + 60 };
       }
       if (token === 'new-token') {
-        return { id: 'user-1', platform: 'testCRM', exp: nowSeconds + (14 * 24 * 60 * 60) };
+        return { id: 'user-1', platform: 'testCRM', exp: nowSeconds + (28 * 24 * 60 * 60) };
       }
       return null;
     });

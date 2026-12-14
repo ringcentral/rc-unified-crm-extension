@@ -1,7 +1,11 @@
 const { sign, verify } = require('jsonwebtoken');
 
-const JWT_REFRESH_THRESHOLD_SECONDS = 7 * 24 * 60 * 60; // 1 week
-const JWT_EXPIRES_IN = '2w';
+// Tokens live 4 weeks and are rotated (returned in `x-refreshed-jwt-token`) on any request made once
+// they are at least 1 week old, i.e. when 3 weeks or less are left. Matches App Connect core.
+const JWT_LIFETIME_SECONDS = 28 * 24 * 60 * 60; // 4 weeks
+const JWT_REFRESH_AFTER_SECONDS = 7 * 24 * 60 * 60; // 1 week
+const JWT_REFRESH_THRESHOLD_SECONDS = JWT_LIFETIME_SECONDS - JWT_REFRESH_AFTER_SECONDS;
+const JWT_EXPIRES_IN = JWT_LIFETIME_SECONDS;
 
 function getJwtSecret() {
   return process.env.PLUGIN_SERVER_SECRET_KEY || process.env.APP_SERVER_SECRET_KEY;

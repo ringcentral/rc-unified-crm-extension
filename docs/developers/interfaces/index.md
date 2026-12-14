@@ -68,6 +68,8 @@ These interfaces power App Connect's built-in appointment scheduling panel. Impl
 
 The call-back list stays inside App Connect. `createCallback` runs before the local row is saved. `updateCallback`, `markCalledCallback`, and `deleteCallback` run after the local change. Connectors that do not export these interfaces keep an App Connect-only list.
 
+The call-back API includes connector feedback in `returnMessage`. The App Connect browser extension displays its own call-back status messages and leaves CRM sync feedback in the API response.
+
 | Interface | Description |
 | --- | --- |
 | [`createCallback`](createCallback.md) | Creates a CRM record when a user schedules a call-back. App Connect stores the returned `thirdPartyId`. |

@@ -60,6 +60,10 @@ The process of connecting App Connect to your CRM is more or less the same at a 
 
 Each CRM may have a slightly different approach in order to install the extension fully. Consult the [full list of supported integrations](./crm/index.md) for CRM-specific setup and configuration instructions.
 
+### Using App Connect without a CRM
+
+On the CRM selection screen, find **Do not connect a CRM** and click **Continue** to use the dialer. To connect a CRM later, open **More** > **Settings** > **Select CRM** and choose your CRM.
+
 ## Accessing the dialer
 
 Once installed, App Connect can be opened in two ways.

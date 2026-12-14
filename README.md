@@ -60,6 +60,10 @@ When you are finished, deactivate the virtual environment with `deactivate`.
 
 ## Testing
 
+To start DynamoDB Local for development, run `npm run dynamo-local` with Node.js 22
+or newer and Java available through `JAVA_HOME` or PATH. It listens on port 8000 and stores its database
+in `.dynamodb` in the repository. The first run downloads DynamoDB Local from AWS.
+
 Run the Framework-level Jest suite from `packages/core`. These tests may replace
 the connector contract to isolate Core routing, orchestration, and persistence:
 

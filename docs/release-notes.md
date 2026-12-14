@@ -1,5 +1,42 @@
 # Release notes
 
+## 2.1.9
+
+- New: Select call categories during RingCX wrap-up. RingCX prompts you to select a category from each required group before submitting.
+- New: Connectors using Proxy mode can now sync scheduled call-backs with their CRM when users create, edit, complete, or delete them.
+- Better: App Connect session tokens now last four weeks and renew on the next request once they are a week old, helping server-side logging continue after periods of inactivity.
+- Better: Generate and download an error report from the Support page for any CRM. App Connect also uploads the report when the connector supports uploads.
+- Fix: The click-to-dial widget closes when a page update removes or replaces the phone number you’re hovering over.
+- Fix: Bullhorn contact records open correctly from App Connect.
+- Fix: Temporary network or server errors no longer disconnect Bullhorn. The automatic reconnect window opens at most once an hour.
+
+## 2.0.9
+
+- New: Connectors using Proxy mode can now sync scheduled call-backs with their CRM when users create, edit, complete, or delete them.
+- Better: App Connect session tokens now last four weeks and renew on the next request once they are a week old, helping server-side logging continue after periods of inactivity.
+- Better: Generate and download an error report from the Support page for any CRM. App Connect also uploads the report when the connector supports uploads.
+- Fix: The click-to-dial widget closes when a page update removes or replaces the phone number you’re hovering over.
+- Fix: Bullhorn contact records open correctly from App Connect.
+- Fix: Temporary network or server errors no longer disconnect Bullhorn. The automatic reconnect window opens at most once an hour.
+
+## 2.1.8
+
+- New: Choose Do not connect a CRM during setup. You can connect a CRM later from Settings.
+- Fix: App Connect keeps your RingEX call notes while it waits for a completed call record and prevents duplicate CRM entries when the extension and server log the same call.
+- Fix: You can reconnect your CRM after switching to another verified RingCentral account.
+- New: Custom connectors can sync scheduled call-backs with their CRM when users create, edit, complete, or remove them.
+- New: Choose whether RingCX call logs include the disposition and the queue or campaign name.
+- Fix: The call log form opens during connected or held calls when RingEX call details are available.
+- Fix: Existing Clio call logs still open when a sender, recipient, or linked contact is missing.
+
+## 2.0.8
+
+- New: Choose Do not connect a CRM during setup. You can connect a CRM later from Settings.
+- Fix: App Connect keeps your RingEX call notes while it waits for a completed call record and prevents duplicate CRM entries when the extension and server log the same call.
+- Fix: You can reconnect your CRM after switching to another verified RingCentral account.
+- New: Custom connectors can sync scheduled call-backs with their CRM when users create, edit, complete, or remove them.
+- Fix: Existing Clio call logs still open when a sender, recipient, or linked contact is missing.
+
 ## 2.1.7
 
 - Fix: App Connect avoids creating duplicate CRM logs when the same call arrives with different session ID formats.

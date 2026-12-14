@@ -4,6 +4,8 @@ A command-line interface for creating new RingCentral App Connect projects from 
 
 ## Installation
 
+The CLI requires Node.js 22 or newer.
+
 ### Using npx (Recommended)
 
 No installation required! Use npx to run the CLI directly:
