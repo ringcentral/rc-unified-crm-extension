@@ -15,7 +15,6 @@ const logger = /** @type {any} */ (require('@app-connect/core/lib/logger'));
 const { handleDatabaseError } = /** @type {any} */ (require('@app-connect/core/lib/errorHandler'));
 
 const CLIO_REDIRECT_URI = 'https://ringcentral.github.io/ringcentral-embeddable/redirect.html';
-const CLIO_REDIRECT_URI_MCP = 'https://ringcentral.github.io/ringcentral-embeddable/redirect.html';
 
 async function refreshUserInfo({ user, authHeader, proxyConfig }) {
     return {
@@ -108,12 +107,25 @@ function aggregateOutboundSmsMessages({ message, messages = [] }) {
 }
 
 async function getOauthInfo({ hostname, isFromMCP }) {
+    const consoleRedirectUri = process.env.CLIO_CONSOLE_REDIRECT_URI;
+    const consoleCallback = !isFromMCP && process.env.NODE_ENV !== 'production'
+        && consoleRedirectUri && URL.canParse(consoleRedirectUri)
+        ? new URL(consoleRedirectUri)
+        : null;
+    const redirectUri = consoleCallback
+        && consoleCallback.protocol === 'http:'
+        && (consoleCallback.hostname === '127.0.0.1' || consoleCallback.hostname === 'localhost')
+        && consoleCallback.port
+        && consoleRedirectUri === `${consoleCallback.origin}/oauth/clio/callback`
+        ? consoleRedirectUri
+        : CLIO_REDIRECT_URI;
+
     if (hostname.startsWith('au.')) {
         return {
             clientId: process.env.CLIO_AU_CLIENT_ID,
             clientSecret: process.env.CLIO_AU_CLIENT_SECRET,
             accessTokenUri: 'https://au.app.clio.com/oauth/token',
-            redirectUri: isFromMCP ? CLIO_REDIRECT_URI_MCP : CLIO_REDIRECT_URI
+            redirectUri
         }
     }
     else if (hostname.startsWith('eu.')) {
@@ -121,7 +133,7 @@ async function getOauthInfo({ hostname, isFromMCP }) {
             clientId: process.env.CLIO_EU_CLIENT_ID,
             clientSecret: process.env.CLIO_EU_CLIENT_SECRET,
             accessTokenUri: 'https://eu.app.clio.com/oauth/token',
-            redirectUri: isFromMCP ? CLIO_REDIRECT_URI_MCP : CLIO_REDIRECT_URI
+            redirectUri
         }
     }
     else if (hostname.startsWith('ca.')) {
@@ -129,14 +141,14 @@ async function getOauthInfo({ hostname, isFromMCP }) {
             clientId: process.env.CLIO_CA_CLIENT_ID,
             clientSecret: process.env.CLIO_CA_CLIENT_SECRET,
             accessTokenUri: 'https://ca.app.clio.com/oauth/token',
-            redirectUri: isFromMCP ? CLIO_REDIRECT_URI_MCP : CLIO_REDIRECT_URI
+            redirectUri
         }
     } else {
         return {
             clientId: process.env.CLIO_CLIENT_ID,
             clientSecret: process.env.CLIO_CLIENT_SECRET,
             accessTokenUri: 'https://app.clio.com/oauth/token',
-            redirectUri: isFromMCP ? CLIO_REDIRECT_URI_MCP : CLIO_REDIRECT_URI
+            redirectUri
         }
     }
 }

@@ -608,12 +608,14 @@ describe('Log Handler', () => {
       };
       connectorRegistry.getConnector.mockReturnValue(mockConnector);
       composeCallLog.mockReturnValue('Composed log details');
+      const incomingData = { ...mockIncomingData,
+        recordingUrl: 'https://media.example/recording.mp3', recordingDownloadLink: 'https://media.example/download.mp3' };
 
       // Act
       const result = await logHandler.createCallLog({
         platform: 'testCRM',
         userId: 'test-user-id',
-        incomingData: mockIncomingData,
+        incomingData,
         hashedAccountId: 'hashed-123',
         isFromSSCL: false
       });
@@ -623,6 +625,8 @@ describe('Log Handler', () => {
       expect(result.logId).toBe('new-log-123');
       expect(mockConnector.getBasicAuth).toHaveBeenCalledWith({ apiKey: 'test-access-token' });
       expect(mockConnector.createCallLog).toHaveBeenCalledWith(expect.objectContaining({
+        recordingUrl: incomingData.recordingUrl,
+        recordingDownloadLink: incomingData.recordingDownloadLink,
         activityCompletionReady: true
       }));
 
@@ -1381,6 +1385,8 @@ describe('Log Handler', () => {
         startTime: new Date().toISOString(),
         duration: 180,
         result: 'Completed',
+        status: { code: 'Disconnected' },
+        recordingUrl: 'https://media.example/recording.mp3',
         voicemailLink: 'https://ringcentral.github.io/ringcentral-media-reader/?media=voicemail-content',
         voicemailMessageId: 'voicemail-123',
         ringcx: { disposition: { name: 'Resolved' }, queue: { name: 'Support' } },
@@ -1401,6 +1407,8 @@ describe('Log Handler', () => {
       expect(result.logId).toBe('log-1');
       expect(result.updatedNote).toBe('Updated note');
       expect(mockConnector.updateCallLog).toHaveBeenCalledWith(expect.objectContaining({
+        status: incomingData.status,
+        recordingUrl: incomingData.recordingUrl,
         voicemailLink: incomingData.voicemailLink,
         voicemailMessageId: incomingData.voicemailMessageId,
         activityCompletionReady: false

@@ -36,7 +36,7 @@ describe('DriveCentric Partner API v2 connector', () => {
     }
     function notes() { return api().post(`${prefix}/customers/${customerId}/note`).query(query()); }
     async function createCall(overrides = {}) {
-        return drivecentric.createCallLog({ user, contactInfo, callLog: createMockCallLog(), ...overrides });
+        return drivecentric.createCallLog({ user, contactInfo, callLog: createMockCallLog({ recording: undefined }), ...overrides });
     }
     function sms(overrides = {}) {
         return { user, contactInfo, message: createMockMessage({ type: 'SMS' }), ...overrides };
@@ -207,18 +207,26 @@ describe('DriveCentric Partner API v2 connector', () => {
         await expect(drivecentric.findContactWithName({ user, name: 'Mary' })).rejects.toThrow('invalid paginated');
     });
 
-    test('saves a completed call and the same composed summary on the customer timeline', async () => {
+    test('sends a plain-text call summary and an HTML customer note', async () => {
         token();
+        const summary = '- Agent notes: Discussed <trade-in> & financing\n- Duration: 5 minutes\n- AI Note:\n**Recap**\nCustomer asked about **trade-ins & financing**.\n**Tasks**\nCall back';
+        const formattedSummary = '<b>Call summary</b><br/>'
+            + '<b>- Agent notes:</b> Discussed &lt;trade-in&gt; &amp; financing<br/><b>- Duration:</b> 5 minutes<br/>'
+            + '<b>- AI Note:</b><br/><b>Recap</b><br/>Customer asked about <b>trade-ins &amp; financing</b>.<br/><b>Tasks</b><br/>Call back';
         let body;
         calls(value => { body = value; return true; }).reply(200, {});
-        notes().reply(200, { noteId: 'note-1' });
-        const result = await createCall({ note: 'Test note', composedLogDetails: '- Agent notes: Test note\n- Duration: 5 minutes', transcript: 'Transcript' });
+        notes().reply(200, (_url, payload) => {
+            expect(payload).toEqual({ pinned: false, description: formattedSummary });
+            return { noteId: 'note-1' };
+        });
+        const result = await createCall({ note: 'Test note', composedLogDetails: summary, transcript: 'Transcript' });
         expect(body).toMatchObject({ crmCustomerId: customerId, crmUserId, direction: 'outbound',
-            sourcePhoneNumber: '4155551234', destinationPhoneNumber: '4155555678', status: 'CallCompleted',
-            duration: 300, startTime: '2024-01-15T10:00:00.000Z', callResult: 'PhoneConversation', transcript: 'Transcript' });
+            sourcePhoneNumber: '4155551234', destinationPhoneNumber: '4155555678',
+            duration: 300, startTime: '2024-01-15T10:00:00.000Z', callResult: 'PhoneConversation', summary, transcript: 'Transcript' });
+        expect(body).not.toHaveProperty('status');
         expect(result.logId).toMatch(/^[\da-f-]{36}$/);
         expect(await drivecentric.getCallLog({ user, callLogId: result.logId })).toMatchObject({ callLogInfo: {
-            note: 'Test note', fullBody: body.summary, contactName: 'John Smith', fullLogResponse: { body }
+            note: 'Test note', fullBody: summary, contactName: 'John Smith', fullLogResponse: { body: { ...body, summary } }
         } });
     });
 
@@ -231,6 +239,92 @@ describe('DriveCentric Partner API v2 connector', () => {
         const second = await createCall({ composedLogDetails: 'Summary' });
         expect(first.logId).toBe(second.logId);
         expect(bodies).toHaveLength(2);
+    });
+
+    test('leaves status unset when a call update only supplies the result', async () => {
+        token();
+        calls(body => !('status' in body)).reply(200, {});
+        const created = await createCall({ callLog: createMockCallLog({ telephonyStatus: 'OnHold', result: 'ResultInProgress', recording: undefined }) });
+        const existingCallLog = { thirdPartyLogId: created.logId };
+
+        calls(body => body.callId === created.logId && !('status' in body)).reply(200, {});
+        await drivecentric.updateCallLog({ user, existingCallLog, duration: 20, result: 'CallConnected' });
+
+        calls(body => body.callId === created.logId && body.callResult === 'AppointmentSet' && !('status' in body)).reply(200, {});
+        await drivecentric.upsertCallDisposition({ user, existingCallLog, dispositions: { callResult: 'AppointmentSet' } });
+
+        calls(body => body.callId === created.logId && !('status' in body) && body.duration === 42).reply(200, {});
+        await drivecentric.updateCallLog({ user, existingCallLog, duration: 42, result: 'Call connected' });
+    });
+
+    test('forwards a supplied status string without changing its spelling or casing', async () => {
+        token();
+        calls(body => body.status === 'partnerStatus').reply(200, {});
+        const created = await createCall({ callLog: createMockCallLog({ status: 'partnerStatus' }) });
+        calls(body => body.callId === created.logId && body.status === 'nextStatus').reply(200, {});
+        await drivecentric.updateCallLog({ user, existingCallLog: { thirdPartyLogId: created.logId }, status: 'nextStatus' });
+    });
+
+    test('uses the party status ahead of the result and retains the duration while it is pending', async () => {
+        token();
+        calls(body => body.status === 'Answered' && body.duration === 0).reply(200, {});
+        const created = await createCall({ callLog: createMockCallLog({
+            status: { code: 'Answered' }, duration: 'pending', result: 'Call connected'
+        }) });
+        expect(created.returnMessage.message).toBe('Call logged in DriveCentric.');
+        const existingCallLog = { thirdPartyLogId: created.logId };
+
+        calls(body => body.callId === created.logId && body.status === 'Hold' && body.duration === 20).reply(200, {});
+        await drivecentric.updateCallLog({ user, existingCallLog, status: { code: 'Hold' }, duration: 20, result: 'Call connected' });
+
+        calls(body => body.callId === created.logId && body.status === 'Disconnected' && body.duration === 20).reply(200, {});
+        const updated = await drivecentric.updateCallLog({ user, existingCallLog, status: { code: 'Disconnected' }, duration: 'pending' });
+        expect(updated.returnMessage.message).toBe('Call updated in DriveCentric.');
+    });
+
+    test('fits rich call notes within the description limit while keeping the full call summary', async () => {
+        token();
+        const summary = `**${'Discussed <trade-in> & financing 🚙. '.repeat(40)}**\nSummary end`;
+        calls(body => body.summary === summary).reply(200, {});
+        notes().reply(200, (_url, { description }) => {
+            expect(description.length).toBeGreaterThan(950);
+            expect(description.length).toBeLessThanOrEqual(1000);
+            expect(description).toMatch(/^<b>Call summary<\/b><br\/><b>.*<\/b>…$/u);
+            expect(description).toContain('&lt;trade-in&gt; &amp; financing 🚙.');
+            expect(description).not.toMatch(/&(?!amp;|lt;|gt;|quot;|#039;)|\p{Surrogate}/u);
+            return { noteId: 'short-note' };
+        });
+        const created = await createCall({ composedLogDetails: summary });
+        expect(created.returnMessage.messageType).toBe('success');
+    });
+
+    test('passes the supplied recording URL unchanged on create and update without saving it in the snapshot', async () => {
+        token();
+        const link = 'https://MEDIA.example:443/audio.mp3?signature=temporary%2Bsignature';
+        calls(body => body.recordingUrl === link && body.status === 'RecordingAvailable').reply(200, {});
+        const created = await createCall({ callLog: createMockCallLog({ recording: { link } }) });
+        const updatedUrl = 'https://MEDIA.example:443/updated.mp3?signature=second%2Bsignature';
+        calls(body => body.callId === created.logId && body.recordingUrl === updatedUrl).reply(200, {});
+        await drivecentric.updateCallLog({ user, existingCallLog: { thirdPartyLogId: created.logId }, recordingUrl: updatedUrl });
+        const { callLogInfo } = await drivecentric.getCallLog({ user, callLogId: created.logId });
+        expect(callLogInfo.fullLogResponse.body).not.toHaveProperty('recordingUrl');
+    });
+
+    test('uses only the widget recording link when creating a call', async () => {
+        token();
+        const link = 'https://ringcentral.github.io/ringcentral-media-reader/?media=https%3A%2F%2Fmedia.ringcentral.com%2Fcontent';
+        calls(body => body.recordingUrl === link && body.status === 'RecordingAvailable').reply(200, {});
+        await createCall({ recordingUrl: 'https://media.example/other.mp3', callLog: createMockCallLog({ recording: {
+            link, downloadUrl: 'https://media.ringcentral.com/content?signature=temporary'
+        } }) });
+    });
+
+    test('omits the recording URL while the widget recording link is pending', async () => {
+        token();
+        calls(body => !('recordingUrl' in body) && !('status' in body)).reply(200, {});
+        await createCall({ callLog: createMockCallLog({ recording: {
+            link: '(pending...)', downloadUrl: 'https://media.ringcentral.com/content?signature=temporary'
+        } }) });
     });
 
     test('updates from the saved snapshot and attaches only raw HTTPS recording downloads', async () => {
@@ -249,18 +343,73 @@ describe('DriveCentric Partner API v2 connector', () => {
         await drivecentric.updateCallLog({ user, existingCallLog: { thirdPartyLogId: created.logId },
             composedLogDetails: 'Updated summary', note: 'Updated note', duration: 42,
             recordingDownloadLink: 'https://media.example/audio.mp3?signature=temporary' });
-        expect((await drivecentric.getCallLog({ user, callLogId: created.logId })).callLogInfo.note).toBe('Updated note');
-        calls(body => body.status === 'CallCompleted' && !body.recordingUrl && body.callResult === 'AppointmentSet').reply(200, {});
+        const { callLogInfo } = await drivecentric.getCallLog({ user, callLogId: created.logId });
+        expect(callLogInfo.note).toBe('Updated note');
+        expect(callLogInfo.fullLogResponse.body).not.toHaveProperty('recordingUrl');
+        calls(body => body.status === 'Disconnected' && body.recordingUrl === 'https://media.example/next.mp3').reply(200, {});
+        await drivecentric.updateCallLog({ user, existingCallLog: { thirdPartyLogId: created.logId }, status: 'Disconnected',
+            recordingDownloadLink: 'https://media.example/next.mp3' });
+        calls(body => !('status' in body) && !body.recordingUrl && body.callResult === 'AppointmentSet').reply(200, {});
         await drivecentric.upsertCallDisposition({ user, existingCallLog: { thirdPartyLogId: created.logId }, dispositions: { callResult: 'AppointmentSet' } });
     });
 
-    test('keeps recording player links out of the recordingUrl field and honors inclusion settings', async () => {
+    test('omits recording links when recording logging is disabled', async () => {
         token();
-        user.userSettings = { addCallLogAiNote: { value: false }, addCallLogTranscript: { value: false }, addCallLogRecording: { value: false } };
+        user.userSettings = { addCallLogNote: { value: false }, addCallLogAiNote: { value: false },
+            addCallLogTranscript: { value: false }, addCallLogRecording: { value: false } };
         calls(body => body.summary === '' && body.transcript === '' && !body.recordingUrl).twice().reply(200, {});
-        const created = await createCall({ aiNote: 'Do not include', transcript: 'Private transcript' });
+        const created = await createCall({ note: 'Private note', aiNote: 'Do not include', transcript: 'Private transcript',
+            callLog: createMockCallLog({ recording: { link: 'https://media.example/audio.mp3' } }) });
         await drivecentric.updateCallLog({ user, existingCallLog: { thirdPartyLogId: created.logId },
-            recordingLink: 'https://player.example/recording', recordingDownloadLink: 'https://media.example/audio.mp3' });
+            note: 'Updated private note', recordingLink: 'https://player.example/recording', recordingDownloadLink: 'https://media.example/audio.mp3' });
+        expect((await drivecentric.getCallLog({ user, callLogId: created.logId })).callLogInfo.note).toBe('');
+    });
+
+    test('keeps an intentionally empty composed summary', async () => {
+        token();
+        calls(body => body.summary === '').reply(200, {});
+        await createCall({ composedLogDetails: '', note: 'Raw note', aiNote: 'Raw AI note' });
+    });
+
+    test('filters previously enabled details when an existing call is saved with new settings', async () => {
+        token();
+        user.userSettings = { addCallSessionId: { value: true }, addRingCentralUserName: { value: true },
+            addRingCentralNumber: { value: true } };
+        const summary = '- Note: Keep this note\n- Session Id: private session\n- RingCentral user name: private name\n'
+            + '- RingCentral number and extension: private number\n- Duration: 5 minutes\n\n'
+            + '- AI Note:\nPrivate summary\n- Result: part of the AI summary\n--- END\n\n- Transcript:\nKeep this transcript\n--- END\n';
+        calls(body => body.summary === summary).reply(200, {});
+        notes().reply(200, {});
+        const created = await createCall({ note: 'Keep this note', composedLogDetails: summary });
+        const existingCallLog = { thirdPartyLogId: created.logId };
+
+        user.userSettings = { addCallSessionId: { value: false }, addCallLogAiNote: { value: false },
+            addCallLogDuration: { value: false } };
+        const retainedSummary = '- Note: Keep this note\n\n\n- Transcript:\nKeep this transcript\n--- END';
+        expect((await drivecentric.getCallLog({ user, callLogId: created.logId })).callLogInfo.fullBody).toBe(retainedSummary);
+        calls(body => body.callId === created.logId && body.summary === retainedSummary).reply(200, {});
+        notes().reply(200, (_url, body) => {
+            expect(body.description).toContain('Keep this transcript');
+            expect(body.description).not.toMatch(/private|Duration|Result/i);
+            return {};
+        });
+        await drivecentric.updateCallLog({ user, existingCallLog });
+    });
+
+    test('honors the standard and RingSense transcript settings independently across updates', async () => {
+        token();
+        user.userSettings = { addCallLogTranscript: { value: false }, addCallLogRingSenseRecordingTranscript: { value: true } };
+        calls(body => body.transcript === 'RingSense transcript').twice().reply(200, {});
+        const created = await createCall({ transcript: 'Standard transcript', ringSenseTranscript: 'RingSense transcript' });
+        const existingCallLog = { thirdPartyLogId: created.logId };
+        await drivecentric.updateCallLog({ user, existingCallLog, duration: 15 });
+
+        user.userSettings.addCallLogRingSenseRecordingTranscript.value = false;
+        user.userSettings.addCallLogTranscript.value = true;
+        calls(body => body.transcript === '').reply(200, {});
+        await drivecentric.updateCallLog({ user, existingCallLog, duration: 25 });
+        calls(body => body.transcript === 'Standard transcript').reply(200, {});
+        await drivecentric.updateCallLog({ user, existingCallLog, transcript: 'Standard transcript', ringSenseTranscript: 'RingSense transcript' });
     });
 
     test('returns call success with a warning when the separate timeline note fails', async () => {
@@ -394,7 +543,7 @@ describe('DriveCentric Partner API v2 connector', () => {
         const messages = [
             { id: 'selected-app-newest', direction: 'Inbound', creationTime: '2026-12-07T10:02:00Z', subject: 'Selected reply' },
             { id: 'selected-app-skipped', direction: 'Outbound', creationTime: '2026-12-07T10:01:00Z', subject: 'Unselected message' },
-            { id: 'selected-app-oldest', direction: 'Outbound', creationTime: '2026-12-07T10:00:00Z', subject: 'Selected first message' }
+            { id: 'selected-app-oldest', direction: 'Outbound', creationTime: '2026-12-07T10:00:00Z', subject: 'Selected first message <b>literal</b> & reply' }
         ].map(message => ({ ...message, type: 'SMS' }));
         const expectedMapping = { 'selected-app-newest': noteId, 'selected-app-oldest': noteId };
         const incomingData = {
@@ -405,7 +554,10 @@ describe('DriveCentric Partner API v2 connector', () => {
         token();
         notes().reply(200, (_url, body) => {
             expect(body.pinned).toBe(false);
-            expect(body.description).toMatch(/Selected first message[\s\S]*Selected reply/);
+            expect(body.description).toContain('<b>Conversation summary</b><br/>');
+            expect(body.description).toContain('<b>Participants</b><br/>');
+            expect(body.description).toContain('<b>Conversation (2 messages)</b><br/>');
+            expect(body.description).toMatch(/Selected first message &lt;b&gt;literal&lt;\/b&gt; &amp; reply[\s\S]*Selected reply/);
             expect(body.description).not.toContain('Unselected message');
             return { noteId };
         });

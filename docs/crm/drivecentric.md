@@ -1,15 +1,19 @@
-# DriveCentric connector
+# DriveCentric
 
-Connector ID: `drivecentric`. Development branch: `driveCentric`.
+App Connect links RingCentral calls and text messages to DriveCentric customer
+records. The integration supports customer lookup and creation, user mapping,
+inbound lead creation, call logging and updates, and individual SMS and MMS.
+The connector uses DriveCentric Partner API v2.
 
-This connector implements the App Connect interfaces for customer search/create,
-CRM user mapping, completed call logging and updates, call results, and individual
-SMS/MMS logging. It uses Partner API v2. The implementation follows the repository's
-`crm-connector-development` skill and existing TypeScript connector conventions.
+## Setup and configuration
 
-## Setup
+### Install the extension
 
-Configure these environment variables on the App Connect server:
+Follow the [App Connect installation guide](../getting-started.md).
+
+### Configure the server
+
+Set these environment variables on the App Connect server.
 
 ```dotenv
 DRIVECENTRIC_CLIENT_ID=<partner client ID for this environment>
@@ -25,7 +29,13 @@ hostname entered in the extension is never used as an API destination.
 To use a private Developer Console profile, set `DRIVECENTRIC_PLATFORM_ID` to
 the profile's complete Unique Identifier and restart the App Connect server. The
 server registers that identifier alongside `drivecentric`. Use the local server's
-active tunnel URL in the private profile.
+active tunnel URL in the private profile. Developer Console supplies the connector
+manifest and its authentication field definitions.
+
+### Connect to DriveCentric
+
+In App Connect settings, select your DriveCentric connector and connect using the
+store GUID. Refresh the user list, then select your DriveCentric user.
 
 The extension uses App Connect's API-key setup form for the store GUID and selected
 CRM user GUID. Account-managed authentication shares the store ID and lets each
@@ -48,12 +58,9 @@ provisioning route or automatic line synchronization.
 
 ## API reference summary
 
-Reviewed 21 October 2026 against the password-protected
-[Partner API v2 reference](https://share.apidog.com/b9000941-8946-447a-b595-b9325c8cec15/get-users-by-store-17684881e0)
-and the supplied *DriveCentric Telephony Partner Guide v1*. The documentation
-password is not part of API authentication and is not saved in this repository.
-Document instructions describe the partner integration contract; they do not
-authorize configuring a dealership or making live API writes.
+The following sections summarize the endpoints used by the connector and the
+nearby Partner API v2 operations. Ask DriveCentric for access to the Partner API
+reference and Telephony Partner Guide.
 
 Paths below follow `/api/stores/{storeId}` except authentication. All implemented
 requests explicitly include `api-version=2`.
@@ -73,7 +80,7 @@ requests explicitly include `api-version=2`.
 | Notes | `POST /customers/{customerId}/note` | `description`, optional `pinned`/`url`; returns `noteId`. Timeline attribution is the partner. A limited HTML subset/Markdown is accepted and sanitized. | Posts call summaries and selected SMS transcripts to the customer timeline. |
 | Store hours | `GET /store-hours` | Date/modified filters and `nextPageToken`; response has UTC opening/closing times and `meta.nextPageUrl`. Requires certification-approved scope. | Documented for future use. |
 | Agent lines | `POST /telephony/agent-lines` | `{ entries: [{ userId, agentLine }] }`; 25 entries maximum. Ten digits, or eleven starting with 1. Blank clears. Check `successCount` and `failures`. | Explicit provisioning helper. |
-| Call logging | `POST /telephony/save-call-update` | Call GUID, 10-digit source and destination phone numbers, direction, start timestamp, duration seconds, status, summary/transcript, CRM customer/user GUIDs, call result. Deduplicates by call GUID. | Completed calls, later updates/dispositions, raw recording availability. |
+| Call logging | `POST /telephony/save-call-update` | Call GUID, 10-digit source and destination phone numbers, direction, start timestamp, duration seconds, optional status, summary/transcript, CRM customer/user GUIDs, call result. Deduplicates by call GUID. | In-progress and completed saves, later updates/dispositions, raw recording availability. |
 | Text logging | `POST /telephony/save-text-message` | Message ID, phone numbers, body/media URLs, direction, customer/user GUIDs. Every POST creates a record; message ID does not deduplicate. | One record per individual RingCentral message, with a durable deduplication ledger. |
 | Outbound requests | `POST /telephony/start-call`, `POST /telephony/send-text` | Routes the action through DriveCentric and its configured partner callback. Start-call returns a call GUID that must be reused. | Not invoked: RingCentral originates calls/texts and this connector logs them. |
 
@@ -89,29 +96,39 @@ requests explicitly include `api-version=2`.
   includes that customer's CRM GUID. The deal Partner ID identifies the lead for
   this call and keeps the customer's existing open deal separate. The lead uses
   `Phone` / `Lead` and leaves assignment to the dealership's routing.
-- The first inbound call update follows the pinned customer note. The note keeps
-  the RingCentral call/session IDs and the DriveCentric CRM and Partner IDs.
-  Confirmed upserts and notes are reused on retry. A pending journal entry with
+- The first inbound call update follows the pinned customer note when the call
+  has enabled details to include. App Connect keeps the CRM and Partner ID
+  mappings in its database. Confirmed upserts and notes are reused on retry. A pending journal entry with
   an uncertain outcome requires reconciliation before retrying the corresponding write.
 - Each partner-originated RingCentral call gets a deterministic GUID derived from
   API environment, store, RingCentral account, and call/session identity. Updates
   retain this GUID and include explicit CRM customer/user GUIDs. No ambiguous
   phone-only attribution is used. Assigned user tokens are checked against the
   same store, connector and RingCentral account; admin mappings are the fallback.
-- Call logs use core-composed plain text so log-format settings and agent/AI notes
-  are preserved. Outbound calls and later inbound summary edits post a separate customer timeline note.
+- The shared App Connect composer applies the call-detail settings to the summary.
+  Updates omit previously composed sections that the user has since disabled.
+  An empty summary is saved as-is. The structured call fields carry the call
+  IDs, parties, timing, and result required for logging and attribution. The
+  transcript field uses the enabled standard transcript or falls back to an
+  enabled RingSense transcript. Outbound calls and later inbound summary edits
+  post a separate customer timeline note.
   Identical timeline-note submissions for a call are deduplicated locally; edited
   summaries create a new timeline entry because the reference has no note-update
   endpoint. A note failure produces a warning while retaining the saved call ID.
 - If a call party is missing a usable number, the connector can recover it from a
   RingCentral call leg that matches the direction and the other party's number.
   The number must be unique across matching legs.
-- Recording attachment uses `RecordingAvailable` with exact casing and only
-  `recordingDownloadLink`, which must provide HTTPS raw audio accessible without
-  custom headers. Player/media-reader links remain in the composed summary, not
-  the API's `recordingUrl`. Short-lived signed URLs are suitable. DriveCentric
-  fetches the recording asynchronously after submission. Initial create does not
-  receive a raw download URL from core; attachment happens on a later update.
+- Call saves forward the supplied `status` string verbatim, including the `code`
+  from RingCentral status objects. Call edits reuse the same call GUID. When a
+  request has no status, the optional field is omitted unless attaching a recording.
+  A pending duration starts at zero on create and preserves the saved duration on update.
+- Recording attachment defaults to `RecordingAvailable` when the request has no
+  status. DriveCentric expects that exact value to attach audio. When recording
+  logging is enabled, create uses `logInfo.recording.link` and update accepts
+  `recordingUrl` or `recordingDownloadLink`. DriveCentric's native
+  audio import requires a direct HTTPS audio URL accessible without custom
+  headers. DriveCentric fetches recordings asynchronously.
+  Signed download URLs are forwarded verbatim and omitted from saved call snapshots.
 - There is no documented call-read endpoint. `getCallLog` reads this connector's
   saved submission snapshot; external CRM edits are not reflected. Call snapshots
   and message/note deduplication records use `CacheModel` with no expiry. Preserve
@@ -130,14 +147,15 @@ requests explicitly include `api-version=2`.
   the returned note ID. The `drivecentric-selected-message-note` cache record
   protects retries of the same selection and retains the note ID. Log MMS with
   attachments individually.
+- The call record carries the full plain-text summary. Customer timeline notes
+  use the same enabled details, with HTML for bold labels and line breaks and a
+  1,000-character description limit.
 - Current MMS integration accepts the raw image download URL supplied by core.
   Shared/group conversation logging, fax/voicemail message logging, appointment
   actions, live dialing callbacks, automatic agent-line sync, and consent updates
   are not implemented by this connector. Unsupported message flows fail
-  explicitly. The standard App Connect call hooks log completed calls and later
-  updates; they do not provide real-time dialing/connected status notifications.
-  DriveCentric's recommendation to send call-start status needs a separate live
-  lifecycle integration.
+  explicitly. App Connect can save a call in progress when requested. An automatic
+  notification at call start requires a separate live lifecycle integration.
 
 ## Reference inconsistencies and rollout checks
 

@@ -46,13 +46,12 @@ function sendInternalServerError(res, error, message) {
 
 // Register connectors
 const connectorManifest = require('./connectors/manifest.json');
-connectorManifest.platforms.drivecentric = require('./connectors/drivecentric/manifest.json');
 connectorRegistry.setDefaultManifest(connectorManifest);
 connectorRegistry.setReleaseNotes(require('./releaseNotes.json'));
 
 connectorRegistry.registerConnector('bullhorn', bullhorn);
 connectorRegistry.registerConnector('clio', clio);
-connectorRegistry.registerConnector('drivecentric', drivecentric, connectorManifest);
+connectorRegistry.registerConnector('drivecentric', drivecentric);
 connectorRegistry.registerConnector('googleSheets', googleSheets);
 connectorRegistry.registerConnector('insightly', insightly);
 connectorRegistry.registerConnector('netsuite', netsuite);
@@ -66,12 +65,7 @@ if (driveCentricPlatformId && driveCentricPlatformId !== 'drivecentric') {
     if (driveCentricPlatformId === 'default' || connectorRegistry.isRegistered(driveCentricPlatformId)) {
         throw new Error('DRIVECENTRIC_PLATFORM_ID must be a distinct connector identifier.');
     }
-    connectorRegistry.registerConnector(driveCentricPlatformId, drivecentric, {
-        ...connectorManifest,
-        platforms: {
-            [driveCentricPlatformId]: { ...connectorManifest.platforms.drivecentric, name: driveCentricPlatformId }
-        }
-    });
+    connectorRegistry.registerConnector(driveCentricPlatformId, drivecentric);
 }
 
 // Create Express app with core functionality

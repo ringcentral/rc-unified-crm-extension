@@ -206,6 +206,7 @@ describe('Clio expanded App-level E2E', () => {
   });
 
   afterEach(async () => {
+    jest.restoreAllMocks();
     nock.cleanAll();
     await cleanData();
   });
@@ -463,6 +464,46 @@ describe('Clio expanded App-level E2E', () => {
     expect(rcScope.isDone()).toBe(true);
     expect(usersScope.isDone()).toBe(true);
     expect(nock.pendingMocks()).toEqual([]);
+  });
+
+  test('exchanges a Clio authorization code from the local console callback', async () => {
+    const redirectUri = 'http://127.0.0.1:5174/oauth/clio/callback';
+    jest.replaceProperty(process, 'env', { ...process.env, CLIO_CONSOLE_REDIRECT_URI: redirectUri });
+    const callback = new URL(redirectUri);
+    callback.searchParams.set('code', oauth.authorizationCode);
+    callback.searchParams.set('state', new URLSearchParams({
+      platform: identity.platform,
+      hostname: provider.hostname,
+      adminPortal: 'true',
+      consoleOrigin: callback.origin,
+    }).toString());
+
+    const callbackIdentityScope = mockRingCentralAdmin();
+    const clioScope = nock(provider.baseUrl)
+      .post('/oauth/token', {
+        code: oauth.authorizationCode,
+        grant_type: 'authorization_code',
+        redirect_uri: redirectUri,
+      })
+      .reply(200, oauth.tokenResponse)
+      .get('/api/v4/users/who_am_i.json')
+      .matchHeader('authorization', `Bearer ${oauth.accessToken}`)
+      .query({ fields: 'id,name,time_zone' })
+      .reply(200, oauth.crmUserResponse);
+
+    const response = await client.get('/oauth-callback', {
+      params: { callbackUri: callback.href, rcAccountId: identity.rcAccountId },
+      headers: requestHeaders,
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.data).toMatchObject({
+      successful: true,
+      name: oauth.crmUserResponse.data.name,
+      jwtToken: expect.any(String),
+    });
+    callbackIdentityScope.done();
+    clioScope.done();
   });
 
   test('completes managed Clio OAuth and persists the authenticated CRM user', async () => {

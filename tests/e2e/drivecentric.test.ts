@@ -3,7 +3,6 @@ const { UserModel } = require('@app-connect/core/models/userModel');
 const { CacheModel } = require('@app-connect/core/models/cacheModel');
 const { MessageLogModel } = require('@app-connect/core/models/messageLogModel');
 const { CallLogModel } = require('@app-connect/core/models/callLogModel');
-const logger = require('@app-connect/core/lib/logger');
 
 describe('DriveCentric app-level lifecycle', () => {
     const base = 'https://preprod-partnerapigateway.drivecentric.io';
@@ -38,25 +37,20 @@ describe('DriveCentric app-level lifecycle', () => {
         }
     });
 
-    afterEach(() => { jest.restoreAllMocks(); expect(nock.pendingMocks()).toEqual([]); nock.cleanAll(); });
+    afterEach(() => { expect(nock.pendingMocks()).toEqual([]); nock.cleanAll(); });
 
-    test('serves the connector manifest including managed authentication fields', async () => {
+    test('registers both DriveCentric connector IDs without a local manifest', async () => {
         for (const platformName of ['drivecentric', platform]) {
-            const response = await client.get('/crmManifest', { params: { platformName } });
-            expect(response.status).toBe(200);
-            const manifest = response.data.platforms[platformName];
-            expect(manifest.name).toBe(platformName);
-            expect(manifest.auth.apiKey.page.content).toEqual(expect.arrayContaining([
-                expect.objectContaining({ const: 'storeId', managedScope: 'account' }),
-                expect.objectContaining({ const: 'crmUserId', managedFieldType: 'dynamic' })
-            ]));
             const interfaces = await client.get('/implementedInterfaces', { params: { platform: platformName } });
             expect(interfaces.status).toBe(200);
             expect(interfaces.data.getManagedAuthOptions).toBe(true);
             expect(interfaces.data.canResolveCallLogContact).toBe(true);
+            const response = await client.get('/crmManifest', { params: { platformName } });
+            expect(response.status).toBe(400);
         }
         const defaultResponse = await client.get('/crmManifest');
-        expect(defaultResponse.data.platforms.drivecentric.displayName).toBe('DriveCentric');
+        expect(defaultResponse.status).toBe(200);
+        expect(defaultResponse.data.platforms).not.toHaveProperty('drivecentric');
     });
 
     test('loads store users, logs in, creates a missing customer, and logs calls and SMS through the private profile', async () => {
@@ -72,27 +66,31 @@ describe('DriveCentric app-level lifecycle', () => {
         };
         const rcAccessToken = 'e2e-drivecentric-rc-token';
         const connectorId = 'e2e-drivecentric-private-connector';
-        const manifest = await client.get('/crmManifest', { params: { platformName: platform } });
+        const profile = { platform, connectorId, devRcAccountId: rcAccountId };
+        const authFields = [
+            { const: 'storeId', required: true, managed: true, managedScope: 'account', managedFieldType: 'input' },
+            { const: 'crmUserId', required: true, managed: true, managedScope: 'user', managedFieldType: 'dynamic' }
+        ];
+        const manifest = { platforms: { [platform]: { auth: { apiKey: { page: { content: authFields } } } } } };
         nock('https://platform.ringcentral.com').matchHeader('authorization', `Bearer ${rcAccessToken}`)
-            .get('/restapi/v1.0/account/~/extension/~').reply(200, { account: { id: rcAccountId } });
+            .get('/restapi/v1.0/account/~/extension/~').twice().reply(200, { id: 'extension-101', account: { id: rcAccountId } });
         nock('https://appconnect.labs.ringcentral.com').get(`/public-api/connectors/${connectorId}/manifest`)
-            .query({ access: 'internal', type: 'connector', accountId: rcAccountId }).reply(200, manifest.data);
+            .query({ access: 'internal', type: 'connector', accountId: rcAccountId }).thrice().reply(200, manifest);
         api().get(`${prefix}/user/list`).query({ showInactive: 'false', offset: '0', 'api-version': '2' })
             .reply(200, { data: [storeUser] });
         const userOptions = await client.post('/admin/managedAuth/options', { fieldConst: 'crmUserId', accountValues: { storeId } }, {
-            params: { platform, connectorId, devRcAccountId: rcAccountId, isPrivate: 'true' },
+            params: { ...profile, isPrivate: 'true' },
             headers: { 'X-RC-Access-Token': rcAccessToken }
         });
         expect(userOptions.status).toBe(200);
         expect(userOptions.data).toEqual([{ value: crmUserId, label: 'Alex Sales' }]);
 
         api().get(`${prefix}/user/search`).query(true).reply(200, { data: [storeUser] });
-        const login = await client.post('/apiKeyLogin', { platform, hostname: 'app.drivecentric.com',
-            additionalInfo: { storeId, crmUserId } });
+        const login = await client.post('/apiKeyLogin', { ...profile, isPrivate: true, hostname: 'app.drivecentric.com',
+            additionalInfo: { storeId, crmUserId } }, { headers: { 'X-RC-Access-Token': rcAccessToken } });
         expect(login.status).toBe(200);
         expect(login.data.jwtToken).toBeTruthy();
-        expect(await UserModel.findByPk(userId)).toMatchObject({ platform });
-        await UserModel.update({ rcAccountId }, { where: { id: userId } });
+        expect(await UserModel.findByPk(userId)).toMatchObject({ platform, rcAccountId });
         const options = { params: { jwtToken: login.data.jwtToken }, headers: { 'rc-account-id': 'e2e-drivecentric-hashed-account' } };
 
         const phoneNumber = '+14155551234';
@@ -114,12 +112,6 @@ describe('DriveCentric app-level lifecycle', () => {
         expect(newContact.status).toBe(200);
         expect(newContact.data).toMatchObject({ successful: true, contact: { id: customerId } });
 
-        const infoLog = jest.spyOn(logger, 'info');
-        const expectCallSteps = (direction, steps) => {
-            const prefix = `[DriveCentric ${direction} call]`;
-            expect(infoLog.mock.calls.filter(([message]) => typeof message === 'string' && message.startsWith(prefix)))
-                .toEqual(steps.map(step => [`${prefix} ${step}`]));
-        };
         const crmDealId = '88888888-8888-4888-8888-888888888888';
         api().get(`${prefix}/customers`).query(lookupQuery).reply(200, { customers: [] });
         api().post(`${prefix}/deal/upsert`, ({ deal }) => {
@@ -134,28 +126,21 @@ describe('DriveCentric app-level lifecycle', () => {
         } });
         api().post(`${prefix}/customers/${customerId}/note`, body => body.pinned === true).query(true)
             .reply(200, { noteId: 'standalone-create-inbound-note' });
-        api().post(`${prefix}/telephony/save-call-update`, body => body.direction === 'inbound' && body.crmCustomerId === customerId)
+        api().post(`${prefix}/telephony/save-call-update`, body => body.direction === 'inbound' && body.crmCustomerId === customerId
+            && body.status === 'Disconnected' && body.duration === 0 && body.callResult === 'PhoneConversation'
+            && body.recordingUrl === 'https://media.example/inbound.mp3')
             .query(true).reply(200, {});
         const inbound = await client.post('/callLog', {
             contactId: newContact.data.contact.id, contactName: 'Pat Customer',
             logInfo: { id: 'standalone-create-inbound', sessionId: 'standalone-create-session',
                 direction: 'Inbound', from: { phoneNumber }, to: { phoneNumber: '+14155550001' },
-                startTime: '2026-10-21T10:00:00.000Z', duration: 120, result: 'Connected' }
+                recording: { link: 'https://media.example/inbound.mp3' },
+                startTime: '2026-10-21T10:00:00.000Z', duration: 'pending', status: { code: 'Disconnected', rcc: false }, result: 'Call connected' }
         }, options);
         expect(inbound.data).toMatchObject({ successful: true, contactId: customerId });
-        expectCallSteps('inbound', [
-            'Preparing call log.',
-            'Searching for the caller in DriveCentric.',
-            'Reusing a recently created customer.',
-            'Upserting a lead for the matched customer.',
-            'Deal upsert confirmed.',
-            'Customer ID mapping ready.',
-            'Ensuring the customer cross-reference note is pinned.',
-            'Pinned note confirmed.',
-            'Sending call update to DriveCentric.',
-            'DriveCentric accepted the call update.',
-            'Call snapshot saved in App Connect.'
-        ]);
+        const savedInbound = await CacheModel.findOne({ where: { userId, cacheKey: 'drivecentric-call',
+            data: { body: { callId: inbound.data.logId } } } });
+        expect(savedInbound?.data.inbound).toMatchObject({ crmCustomerId: customerId, crmDealId, noteId: 'standalone-create-inbound-note' });
 
         api().get(`${prefix}/customers`).query(lookupQuery).reply(200, { customers: [customer] });
         const search = await client.get('/contact', lookupOptions);
@@ -165,26 +150,21 @@ describe('DriveCentric app-level lifecycle', () => {
         let createdBody;
         api().post(`${prefix}/telephony/save-call-update`, body => { createdBody = body; return true; }).query(true).reply(200, {});
         api().post(`${prefix}/customers/${customerId}/note`, body => body.description.includes('Discussed a test drive')).query(true).reply(200, {});
+        const playerLink = 'https://ringcentral.github.io/ringcentral-media-reader/?media=https%3A%2F%2Fmedia.example%2Foutbound.mp3';
         const call = { id: 'drivecentric-call', telephonySessionId: 'drivecentric-telephony-session', sessionId: 'drivecentric-session',
             direction: 'Outbound', from: { extensionNumber: '101' }, to: { phoneNumber },
             legs: [{ direction: 'Outbound', from: { phoneNumber: '+14155550001' }, to: { phoneNumber } }],
-            startTime: '2026-10-21T10:00:00.000Z', duration: 120, result: 'Connected' };
+            recording: { link: playerLink, downloadUrl: 'https://media.example/outbound.mp3?signature=temporary' },
+            startTime: '2026-10-21T10:00:00.000Z', duration: 120, result: 'Call connected', status: { code: 'Answered' } };
         const created = await client.post('/callLog', { logInfo: call, contactId: newContact.data.contact.id, contactName: 'Pat Customer',
             contactType: 'contact', note: 'Discussed a test drive' }, options);
         expect(created.status).toBe(200);
         expect(created.data.successful).toBe(true);
+        expect(created.data.returnMessage.message).toBe('Call logged in DriveCentric.');
         expect(created.data.logId).toBe(createdBody.callId);
         expect(createdBody).toMatchObject({ sourcePhoneNumber: '4155550001', destinationPhoneNumber: '4155551234' });
-        expectCallSteps('outbound', [
-            'Preparing call log.',
-            'Using the selected customer.',
-            'Sending call update to DriveCentric.',
-            'DriveCentric accepted the call update.',
-            'Call snapshot saved in App Connect.',
-            'Ensuring the customer timeline note is saved.',
-            'Timeline note confirmed.'
-        ]);
-        infoLog.mockRestore();
+        expect(createdBody.status).toBe('Answered');
+        expect(createdBody.recordingUrl).toBe(playerLink);
 
         const noteOnlyDisposition = await client.put('/callDisposition', {
             sessionId: call.sessionId, dispositions: { note: '' }
@@ -197,12 +177,15 @@ describe('DriveCentric app-level lifecycle', () => {
         expect(JSON.stringify(fetched.data)).toContain('Discussed a test drive');
 
         api().post(`${prefix}/telephony/save-call-update`, body => body.callId === createdBody.callId
-            && body.summary.includes('Confirmed Saturday') && body.crmCustomerId === customerId).query(true).reply(200, {});
+            && body.status === 'RecordingAvailable' && body.summary.includes('Confirmed Saturday') && body.crmCustomerId === customerId
+            && body.recordingUrl === 'https://media.example/updated.mp3')
+            .query(true).reply(200, {});
         api().post(`${prefix}/customers/${customerId}/note`).query(true).reply(200, {});
         const updated = await client.patch('/callLog', { telephonySessionId: call.telephonySessionId, sessionId: call.sessionId,
-            note: 'Confirmed Saturday', duration: 150 }, options);
+            note: 'Confirmed Saturday', duration: 150, recordingUrl: 'https://media.example/updated.mp3' }, options);
         expect(updated.status).toBe(200);
         expect(updated.data.successful).toBe(true);
+        expect(updated.data.returnMessage.message).toBe('Call updated in DriveCentric.');
 
         for (const id of ['drivecentric-sms-1', 'drivecentric-sms-2']) {
             api().post(`${prefix}/telephony/save-text-message`, body => body.messageId === id && body.crmCustomerId === customerId).query(true).reply(200, {});
@@ -218,7 +201,7 @@ describe('DriveCentric app-level lifecycle', () => {
         expect(await MessageLogModel.count({ where: { userId } })).toBe(2);
     });
 
-    test('resolves inbound callers and pins the cross-reference before the first call update', async () => {
+    test('resolves inbound callers and pins only the configured details before the first call update', async () => {
         await CacheModel.destroy({ where: { userId } });
         const rcAccountId = 'drivecentric-e2e-account';
         const inboundClientId = 'e2e-drivecentric-inbound-client';
@@ -235,6 +218,7 @@ describe('DriveCentric app-level lifecycle', () => {
         const anotherCustomerId = '99999999-9999-4999-8999-999999999999';
         const customer = { id: customerId, firstName: 'Pat', lastName: 'Caller' };
         const anotherCustomer = { id: anotherCustomerId, firstName: 'Sam', lastName: 'Caller' };
+        const longNote = `Discussed a test drive. ${'Extra context & details. '.repeat(50)}End of rep note`;
         let customerPartnerId;
         let unmatchedDealPartnerId;
 
@@ -243,9 +227,10 @@ describe('DriveCentric app-level lifecycle', () => {
             contactName: 'Pat Caller',
             logInfo: {
                 id: `inbound-${name}`, sessionId: `inbound-session-${name}`, telephonySessionId: `inbound-telephony-${name}`,
-                direction: 'Inbound', from: { name: 'Pat Caller', phoneNumber: `+1${phone}` }, to: { phoneNumber: '+14155550001' },
+                direction: 'Inbound', from: { name: 'Pat Caller', phoneNumber: `+1${phone}` },
+                to: { name: 'Alex Agent', phoneNumber: '+14155550001' },
                 startTime: '2026-10-21T10:00:00.000Z', duration: 120, result: 'Connected'
-            }, note: 'Discussed a test drive'
+            }, note: name === 'new' ? longNote : 'Discussed a test drive'
         }, { params: { jwtToken } });
 
         const lookupByName = () => api().get(`${prefix}/customers`).query({ ...version, firstName: 'Pat', lastName: 'Caller', offset: '0' });
@@ -256,6 +241,9 @@ describe('DriveCentric app-level lifecycle', () => {
             { name: 'multiple', matches: [anotherCustomer, customer], selection: customerId },
             { name: 'found-by-name', matches: [anotherCustomer], selection: customerId }
         ]) {
+            const includeSessionId = name === 'single';
+            await UserModel.update({ userSettings: { addCallSessionId: { value: includeSessionId },
+                addRingCentralUserName: { value: false }, addRingCentralNumber: { value: false } } }, { where: { id: userId } });
             const lookup = () => api().get(`${prefix}/customers`).query({ ...version, phone, offset: '0' }).reply(200, { customers: matches });
             if (name === 'multiple') {
                 lookup();
@@ -297,12 +285,25 @@ describe('DriveCentric app-level lifecycle', () => {
                 ] }] } };
             });
             const noteId = `pinned-note-${name}`;
+            if (name === 'new') {
+                api().post(`${prefix}/customers/${customerId}/note`).query(version).reply(400, () => {
+                    order.push('note-rejected');
+                    return { message: "Validation failed for these properties: 'Description'" };
+                });
+                expect((await logInbound(name, selection)).data).toMatchObject({ successful: false,
+                    returnMessage: { message: 'DriveCentric rejected the pinned note description. The call was not saved.' } });
+            }
             api().post(`${prefix}/customers/${customerId}/note`).query(version).reply(200, (_uri, body) => {
                 order.push('note');
-                expect(body).toMatchObject({ pinned: true, description: expect.stringContaining(`RingCentral session ID: inbound-session-${name}`) });
-                expect(body.description).toContain(crmDealId);
-                expect(body.description).toContain(dealPartnerId);
-                expect(body.description).toContain(customerPartnerId);
+                expect(body).toMatchObject({ pinned: true, description: expect.stringContaining('Discussed a test drive') });
+                expect(body.description).toContain('<b>Call summary</b><br/>');
+                expect(body.description).not.toMatch(/Call references|CRM ID|Partner ID|RingCentral user name|RingCentral number and extension/);
+                expect(body.description.includes(`<b>- Session Id:</b> inbound-session-${name}`)).toBe(includeSessionId);
+                expect(body.description).not.toContain(crmDealId);
+                expect(body.description).not.toContain(dealPartnerId);
+                expect(body.description).not.toContain(customerPartnerId);
+                expect(body.description.length).toBeLessThanOrEqual(1000);
+                if (name === 'new') expect(body.description).toMatch(/…$/u);
                 return { noteId };
             });
             if (name === 'new') {
@@ -316,15 +317,80 @@ describe('DriveCentric app-level lifecycle', () => {
                 order.push('call');
                 expect(body).toMatchObject({ crmCustomerId: customerId, crmUserId, direction: 'inbound',
                     sourcePhoneNumber: phone, destinationPhoneNumber: '4155550001' });
+                expect(body.summary).toContain(name === 'new' ? `- Note: ${longNote}` : '- Note: Discussed a test drive');
                 return {};
             });
             const response = await logInbound(name, selection);
             expect(response.data).toMatchObject({ successful: true, contactId: customerId });
-            expect(order).toEqual(name === 'new' ? ['deal', 'note', 'call-failed', 'call'] : ['deal', 'note', 'call']);
+            expect(order).toEqual(name === 'new' ? ['deal', 'note-rejected', 'note', 'call-failed', 'call'] : ['deal', 'note', 'call']);
             expect(await CallLogModel.findOne({ where: { userId, thirdPartyLogId: response.data.logId } })).toMatchObject({ contactId: customerId });
             const savedNote = await CacheModel.findOne({ where: { userId, cacheKey: 'drivecentric-inbound-note', data: { noteId } } });
             expect(savedNote?.data.noteId).toBe(noteId);
         }
+    });
+
+    test('skips inbound and outbound timeline notes when all call details are disabled', async () => {
+        await CacheModel.destroy({ where: { userId } });
+        const clientId = 'e2e-drivecentric-settings-client';
+        process.env.DRIVECENTRIC_CLIENT_ID = clientId;
+        const disabledFields = ['addCallLogNote', 'addCallSessionId', 'addRingCentralUserName', 'addRingCentralNumber',
+            'addCallLogSubject', 'addCallLogContactNumber', 'addCallLogDateTime', 'addCallLogDuration', 'addCallLogResult',
+            'addCallLogRecording', 'addCallLogAiNote', 'addCallLogTranscript', 'addCallLogLegs', 'addRingCXDisposition',
+            'addRingCXQueueOrCampaign', 'addCallLogRingSenseRecordingTranscript', 'addCallLogRingSenseRecordingSummary',
+            'addCallLogRingSenseRecordingAIScore', 'addCallLogRingSenseRecordingBulletedSummary', 'addCallLogRingSenseRecordingLink'];
+        await UserModel.upsert({ id: userId, platform, rcAccountId: 'drivecentric-e2e-account', accessToken: 'drivecentric-connected',
+            platformAdditionalInfo: { storeId, crmUserId }, userSettings: Object.fromEntries(disabledFields.map(field => [field, { value: false }])) });
+        nock(base).post('/api/authentication/token', { clientId, clientSecret: 'e2e-drivecentric-secret' })
+            .query({ 'api-version': '2' }).reply(200, { idToken: 'e2e-settings-token', expiresInSeconds: 3600 });
+        nock(base).matchHeader('authorization', 'Bearer e2e-settings-token')
+            .post(`${prefix}/telephony/save-call-update`).query({ 'api-version': '2' }).reply(200, (_url, body) => {
+                expect(body).toMatchObject({ crmCustomerId: customerId, crmUserId, direction: 'outbound',
+                    sourcePhoneNumber: '4155550001', destinationPhoneNumber: '4155550123', status: 'CallCompleted',
+                    startTime: '2026-10-21T10:00:00.000Z', duration: 120, callResult: 'PhoneConversation', summary: '', transcript: '' });
+                expect(body).not.toHaveProperty('recordingUrl');
+                return {};
+            });
+
+        const response = await client.post('/callLog', {
+            contactId: customerId, contactName: 'Pat Caller', note: 'Private note', aiNote: 'Private AI note', transcript: 'Private transcript',
+            ringSenseTranscript: 'RingSense transcript', ringSenseSummary: 'RingSense summary', ringSenseAIScore: 80,
+            ringSenseBulletedSummary: 'RingSense bullets', ringSenseLink: 'https://example.com/ringsense',
+            voicemailLink: 'https://example.com/voicemail',
+            logInfo: {
+                id: 'settings-call', sessionId: 'settings-session', direction: 'Outbound', customSubject: 'Private subject',
+                from: { name: 'Alex Agent', phoneNumber: '+14155550001' }, to: { phoneNumber: '+14155550123' },
+                startTime: '2026-10-21T10:00:00.000Z', duration: 120, result: 'Connected', status: 'CallCompleted',
+                recording: { link: 'https://example.com/recording' }, legs: [{ direction: 'Outbound' }],
+                ringcx: { disposition: { name: 'Private disposition' }, queue: { name: 'Private queue' } }
+            }
+        }, { params: { jwtToken: harness.generateJwt({ id: userId, platform }) } });
+        expect(response.data).toMatchObject({ successful: true, returnMessage: { messageType: 'success' } });
+
+        const api = () => nock(base).matchHeader('authorization', 'Bearer e2e-settings-token');
+        const version = { 'api-version': '2' };
+        const phone = '4155550123';
+        const customerPartnerId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+        const crmDealId = '88888888-8888-4888-8888-888888888888';
+        api().get(`${prefix}/customers`).query({ ...version, phone, offset: '0' }).reply(200, { customers: [
+            { id: customerId, firstName: 'Pat', lastName: 'Caller', identifiers: [{ type: 'PartnerId', value: customerPartnerId }] }
+        ] });
+        api().post(`${prefix}/deal/upsert`).query(version).reply(200, { deal: {
+            identifiers: [{ type: 'CrmId', value: crmDealId }],
+            customers: [{ identifiers: [{ type: 'PartnerId', value: customerPartnerId }, { type: 'CrmId', value: customerId }] }]
+        } });
+        api().post(`${prefix}/telephony/save-call-update`, body => body.direction === 'inbound' && body.crmCustomerId === customerId
+            && body.summary === '' && body.transcript === '').query(version).reply(200, {});
+        const inbound = await client.post('/callLog', {
+            contactId: customerId, contactName: 'Pat Caller', note: 'Private note', aiNote: 'Private AI note', transcript: 'Private transcript',
+            logInfo: { id: 'settings-inbound-call', sessionId: 'settings-inbound-session', direction: 'Inbound',
+                from: { phoneNumber: `+1${phone}` }, to: { phoneNumber: '+14155550001' },
+                startTime: '2026-10-21T10:00:00.000Z', duration: 120, result: 'Connected' }
+        }, { params: { jwtToken: harness.generateJwt({ id: userId, platform }) } });
+        expect(inbound.data).toMatchObject({ successful: true, contactId: customerId });
+        const inboundSnapshot = await CacheModel.findOne({ where: { userId, cacheKey: 'drivecentric-call',
+            data: { body: { callId: inbound.data.logId } } } });
+        expect(inboundSnapshot?.data.inbound).toMatchObject({ crmCustomerId: customerId, crmDealId, customerPartnerId });
+        expect(inboundSnapshot?.data.inbound).not.toHaveProperty('noteId');
     });
 });
 
