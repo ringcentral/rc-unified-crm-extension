@@ -211,7 +211,11 @@ async function run() {
             tokenExpiry: new Date(Date.now() + 60 * 60 * 1000),
             timezoneOffset: '+00:00',
             platformAdditionalInfo: {},
-            userSettings: {},
+            // Keep the popup's settings refresh consistent with the seed in the extension.
+            userSettings: {
+                autoLogCall: { value: true },
+                allowExtensionNumberLogging: { value: true },
+            },
             hashedRcExtensionId: hashedExtensionId,
         });
         const pipedriveCallActivityType = process.argv[2];
