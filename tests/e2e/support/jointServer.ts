@@ -6,6 +6,7 @@ import type { Express, RequestHandler } from 'express';
 
 const platform = 'pipedrive';
 const providerHost = 'pipedrive.joint.test';
+const providerAccessToken = 'joint-debug-pipedrive-access';
 const accountId = 'e2e-account';
 const userId = '12345-pipedrive-joint';
 const userNumber = '+16505550200';
@@ -53,6 +54,7 @@ function setTestEnvironment() {
         NODE_ENV: 'test',
         AC_DATABASE_URL: 'sqlite:///:memory:',
         APP_SERVER_SECRET_KEY: randomBytes(32).toString('hex'),
+        OAUTH_TOKEN_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
         HASH_KEY: 'joint-debug-test-only',
         PIPEDRIVE_CLIENT_ID: 'joint-debug-client',
         PIPEDRIVE_CLIENT_SECRET: 'joint-debug-secret',
@@ -104,7 +106,7 @@ function mockPipedrive(operations: ActivityOperation[]) {
             { name: 'Task', key_string: 'task', active_flag: true },
         ],
     });
-    provider.post('/api/v2/activities').reply(201, (_path, body) => {
+    provider.post('/api/v2/activities').matchHeader('authorization', `Bearer ${providerAccessToken}`).reply(201, (_path, body) => {
         const activity = saveActivity('POST', 401 + activities.size, body);
         return { data: { id: activity.id } };
     });
@@ -112,7 +114,7 @@ function mockPipedrive(operations: ActivityOperation[]) {
         const activity = activities.get(Number(path.split('/').pop()));
         return activity ? [200, { data: activity, related_objects: relatedObjects }] : [404, {}];
     });
-    provider.patch(/^\/api\/v2\/activities\/\d+$/).reply((path, body) => {
+    provider.patch(/^\/api\/v2\/activities\/\d+$/).matchHeader('authorization', `Bearer ${providerAccessToken}`).reply((path, body) => {
         const id = Number(path.split('/').pop());
         if (!activities.has(id)) {
             return [404, {}];
@@ -171,6 +173,7 @@ async function run() {
     const { CallLogModel } = require('@app-connect/core/models/callLogModel');
     const { sequelize } = require('@app-connect/core/models/sequelize');
     const { generateJwt } = require('@app-connect/core/lib/jwt');
+    const { isEncryptedCredential } = require('@app-connect/core/lib/tokenEncryption');
     const { getHashValue } = require('@app-connect/core/lib/util');
 
     const server = express().use(observeCallLogs(requests)).use(getServer()).listen(0, '127.0.0.1');
@@ -206,7 +209,7 @@ async function run() {
             hostname: providerHost,
             rcAccountId: accountId,
             rcUserNumber: userNumber,
-            accessToken: 'joint-debug-pipedrive-access',
+            accessToken: providerAccessToken,
             refreshToken: 'joint-debug-pipedrive-refresh',
             tokenExpiry: new Date(Date.now() + 60 * 60 * 1000),
             timezoneOffset: '+00:00',
@@ -218,6 +221,14 @@ async function run() {
             },
             hashedRcExtensionId: hashedExtensionId,
         });
+        startupStage = 'checking that seeded Pipedrive tokens are stored encrypted';
+        const stored = await UserModel.findByPk(userId, {
+            attributes: ['accessToken', 'refreshToken'],
+            raw: true,
+        });
+        if (!stored || !isEncryptedCredential(stored.accessToken) || !isEncryptedCredential(stored.refreshToken)) {
+            throw new Error('Joint Server stored Pipedrive tokens without encryption');
+        }
         const pipedriveCallActivityType = process.argv[2];
         if (pipedriveCallActivityType) {
             startupStage = 'seeding the Pipedrive activity type setting';
