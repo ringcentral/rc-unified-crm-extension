@@ -3947,7 +3947,14 @@ function createCoreMiddleware() {
     ];
 }
 
-// Initialize core services
+// Initialize the database and schedule the call-log migration off the readiness path.
+async function initializeCoreDatabase() {
+    await initDB();
+    if (!process.env.DISABLE_SYNC_DB_TABLE) {
+        runCallLogsSchemaMigration(sequelize, logger);
+    }
+}
+
 async function initializeCore(options: any = {}) {
     const {
         skipDatabaseInit = false,
@@ -3957,46 +3964,99 @@ async function initializeCore(options: any = {}) {
     if (!skipAnalyticsInit) {
         analytics.init();
     }
-
     if (!skipDatabaseInit) {
-        await initDB();
-        // Run the heavy callLogs primary-key migration in the BACKGROUND, off the
-        // readiness critical path. It must not gate coreInit: on a large production
-        // table the index rebuild takes minutes, and blocking here would stall every
-        // request (including the load-balancer health check) and fail the deploy.
-        // The runner is self-guarding (advisory-locked across instances, idempotent,
-        // never throws) and uses online DDL on Postgres so live traffic is unaffected.
-        // Gated on the same flag as the schema sync so operators have one switch.
-        if (!process.env.DISABLE_SYNC_DB_TABLE) {
-            runCallLogsSchemaMigration(sequelize, logger);
-        }
+        await initializeCoreDatabase();
     }
 }
 
-// Create a complete app with core functionality
+const INITIAL_CORE_INIT_BACKOFF_MS = 5_000;
+const MAX_CORE_INIT_BACKOFF_MS = 30_000;
+const TRANSIENT_DATABASE_CONNECTION_CODES = new Set([
+    'ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EPIPE', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH',
+    '08001', '08006', '53300', '57P01', '57P02', '57P03',
+]);
+
+type DatabaseDriverError = Error & { code?: string };
+
+function isTransientDatabaseInitError(error: unknown): boolean {
+    if (!(error instanceof Error)) {
+        return false;
+    }
+    const sequelizeError = error as DatabaseDriverError & {
+        original?: DatabaseDriverError;
+        parent?: DatabaseDriverError;
+    };
+    const driverError = sequelizeError.original ?? sequelizeError.parent ?? sequelizeError;
+    if (TRANSIENT_DATABASE_CONNECTION_CODES.has(driverError.code ?? '')
+        || error.name === 'SequelizeConnectionTimedOutError'
+        || error.name === 'SequelizeConnectionAcquireTimeoutError') {
+        return true;
+    }
+
+    // pg can report a dropped connection without an error code.
+    return error.name === 'SequelizeConnectionError'
+        && (driverError.message === 'Connection terminated unexpectedly'
+            || driverError.message === 'Client network socket disconnected before secure TLS connection was established');
+}
+
 function createCoreApp(options: any = {}) {
-    const coreInit = initializeCore(options).catch((err) => {
-        logger.error('initializeCore failed (database init or analytics)', {
-            message: err?.message,
-            stack: err?.stack,
+    const { skipDatabaseInit, skipAnalyticsInit } = options;
+    const analyticsInit = initializeCore({ skipDatabaseInit: true, skipAnalyticsInit });
+    let coreInit: Promise<void> | undefined;
+    let retryAt = Infinity;
+    let backoffMs = INITIAL_CORE_INIT_BACKOFF_MS;
+
+    function waitForCore(): Promise<void> {
+        if (coreInit && Date.now() < retryAt) {
+            return coreInit;
+        }
+
+        // Cache the attempt while it is pending and after success. Only a transient
+        // database failure sets a deadline that lets a later request replace it.
+        retryAt = Infinity;
+        coreInit = analyticsInit.then(async () => {
+            if (skipDatabaseInit) {
+                return;
+            }
+            try {
+                await initializeCoreDatabase();
+            } catch (error) {
+                if (isTransientDatabaseInitError(error)) {
+                    retryAt = Date.now() + backoffMs;
+                    backoffMs = Math.min(backoffMs * 2, MAX_CORE_INIT_BACKOFF_MS);
+                }
+                throw error;
+            }
+        }).catch((error) => {
+            logger.error('initializeCore failed (database init or analytics)', {
+                message: error?.message,
+                stack: error?.stack,
+            });
+            throw error;
         });
-        throw err;
-    });
+        return coreInit;
+    }
+
+    // Start warming eagerly. Requests observe a rejection through the shared attempt.
+    void waitForCore().catch(() => {});
     const app = express();
 
-    // Block routing until DB sync/migrations finish so traffic never hits a half-ready DB,
-    // and ensure init failures are logged instead of only as unhandled rejections.
-    app.use(async (req, res, next) => {
+    // Do not route requests until startup succeeds. During a retry cooldown,
+    // requests observe the previous failure without starting another database attempt.
+    app.use(async (_req, res, next) => {
         try {
-            await coreInit;
+            await waitForCore();
             next();
         } catch (e) {
             logger.error('Request rejected: core initialization failed', {
                 message: e?.message,
                 stack: e?.stack,
             });
+            const retryAfter = Number.isFinite(retryAt)
+                ? Math.max(1, Math.ceil((retryAt - Date.now()) / 1_000))
+                : INITIAL_CORE_INIT_BACKOFF_MS / 1_000;
             res.status(503)
-                .set('Retry-After', '5')
+                .set('Retry-After', String(retryAfter))
                 .json({ error: 'Service unavailable', detail: e?.message });
         }
     });
