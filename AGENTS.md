@@ -30,3 +30,8 @@ This project is `rc-unified-crm-extension/`. It contains the root App Connect Se
 - Before changing files under `packages/core/mcp/`, read `packages/core/mcp/README.md`.
 - If MCP tools, endpoints, auth flow, widget UI, or file layout changes, update `packages/core/mcp/README.md` in the same task.
 - For MCP UI component changes, run the relevant UI build/version workflow already used by this project before handoff.
+
+## Customer-Reported Client/Server Bugs
+
+- Use the [reported-issue workflow](docs/developers/index.md#reproduce-a-reported-issue) when the failure depends on the real extension request and Server response or side effect. Run the same focused scenario before and after the fix and preserve both results.
+- Seed only the user, settings, records, and simulated external responses needed to reproduce the behavior. Keep the real Server routes, authorization, connector, and database path in the scenario.

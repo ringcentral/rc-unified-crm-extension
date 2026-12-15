@@ -28,6 +28,7 @@ type ActivityOperation = {
     method: 'POST' | 'PATCH';
     id: string;
     note: string;
+    activityType?: string;
 };
 
 type PipedriveActivity = {
@@ -35,6 +36,7 @@ type PipedriveActivity = {
     subject: string;
     note: string;
     duration?: string;
+    type?: string;
 };
 
 type CallLogRecord = { id: string; sessionId: string; thirdPartyLogId: string };
@@ -80,7 +82,7 @@ function mockPipedrive(operations: ActivityOperation[]) {
         // Publish the agent note separately from the composed body, which can contain recording URLs.
         const note = activity.note?.split('<b>Agent notes</b>')[1]?.split('<b>Call details</b>')[0]
             ?.replace(/<br\s*\/?>/gi, '\n').trim() ?? '';
-        operations.push({ method, id: String(id), note });
+        operations.push({ method, id: String(id), note, activityType: changes.type });
         return activity;
     }
 
@@ -96,7 +98,12 @@ function mockPipedrive(operations: ActivityOperation[]) {
     provider.get('/api/v2/deals').query({ person_id: String(contactId), status: 'open' }).reply(200, { data: [] });
     provider.get('/v1/leads').query({ person_id: String(contactId) }).reply(200, { data: [] });
     provider.get(`/api/v2/persons/${contactId}`).reply(200, { data: { org_id: 201 } });
-    provider.get('/v1/activityTypes').reply(200, { data: [{ name: 'Call', key_string: 'call', active_flag: true }] });
+    provider.get('/v1/activityTypes').reply(200, {
+        data: [
+            { name: 'Call', key_string: 'call', active_flag: true },
+            { name: 'Task', key_string: 'task', active_flag: true },
+        ],
+    });
     provider.post('/api/v2/activities').reply(201, (_path, body) => {
         const activity = saveActivity('POST', 401 + activities.size, body);
         return { data: { id: activity.id } };
@@ -160,9 +167,11 @@ async function run() {
     const express: typeof import('express') = require('express');
     const { getServer }: { getServer: () => Express } = require('../../../src/index');
     const { UserModel } = require('@app-connect/core/models/userModel');
+    const { AdminConfigModel } = require('@app-connect/core/models/adminConfigModel');
     const { CallLogModel } = require('@app-connect/core/models/callLogModel');
     const { sequelize } = require('@app-connect/core/models/sequelize');
     const { generateJwt } = require('@app-connect/core/lib/jwt');
+    const { getHashValue } = require('@app-connect/core/lib/util');
 
     const server = express().use(observeCallLogs(requests)).use(getServer()).listen(0, '127.0.0.1');
     let stopping = false;
@@ -205,6 +214,14 @@ async function run() {
             userSettings: {},
             hashedRcExtensionId: hashedExtensionId,
         });
+        const pipedriveCallActivityType = process.argv[2];
+        if (pipedriveCallActivityType) {
+            startupStage = 'seeding the Pipedrive activity type setting';
+            await AdminConfigModel.create({
+                id: getHashValue(accountId, process.env.HASH_KEY),
+                userSettings: { pipedriveCallActivityType: { value: pipedriveCallActivityType } },
+            });
+        }
         const token = generateJwt({ id: userId, platform, rcUserNumber: userNumber });
         process.on('message', async (message: ParentMessage) => {
             if (message?.type === 'shutdown') {
