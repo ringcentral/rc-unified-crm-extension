@@ -35,6 +35,7 @@ export const ImplementedInterfacesResponseSchema = z.looseObject({
   ).optional(),
   getUserInfo: z.boolean().describe('Whether the connector implements getUserInfo.'),
   createCallLog: z.boolean().describe('Whether the connector implements createCallLog.'),
+  canResolveCallLogContact: z.boolean().describe('Whether the connector can resolve or create the contact during inbound call logging.').optional(),
   updateCallLog: z.boolean().describe('Whether the connector implements updateCallLog.'),
   getCallLog: z.boolean().describe('Whether the connector implements getCallLog.'),
   createMessageLog: z.boolean().describe('Whether the connector implements createMessageLog.'),

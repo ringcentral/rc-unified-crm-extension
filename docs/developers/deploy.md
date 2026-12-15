@@ -39,6 +39,8 @@ npm run build
 npm run deploy
 ```
 
+A transient database connection error during startup can return HTTP 503 with `Retry-After`. The delay starts at 5 seconds and doubles up to 30 seconds after repeated failures. The first request after the delay starts one initialization attempt for that app instance, and concurrent requests share it. A successful retry restores service in the same Lambda execution environment.
+
 Test/beta deployment variants are available through scripts such as `build-test`, `deploy-test`, `build-test-beta`, and `deploy-test-beta`.
 
 For a deployment that uses `serverless-deploy-test/serverless.yml`, set `useDotenv: true`

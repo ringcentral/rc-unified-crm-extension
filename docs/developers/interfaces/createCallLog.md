@@ -61,10 +61,15 @@ async function createCallLog({
 | Field | Required | Description |
 | --- | --- | --- |
 | `logId` | Yes | CRM activity/log ID. Core stores this as `thirdPartyLogId` for later update and lookup. |
+| `resolvedContactId` | Optional | CRM contact ID selected or created during call logging. Core stores this ID on the call log and returns it to the client as `contactId`. |
 | `returnMessage` | Optional | UI feedback. |
 | `extraDataTracking` | Optional | Analytics/tracing data. Core adds `withSmartNoteLog` and `withTranscript`. |
 
 If `logId` is missing, core treats the operation as unsuccessful.
+
+A connector can allow missing contacts for supported calls by implementing
+`canResolveCallLogContact({ callLog })`. Return `true` only when `createCallLog`
+can resolve the contact and return its `resolvedContactId`.
 
 ## Notes
 

@@ -37,6 +37,7 @@ export const ContactInfoSchema = z.looseObject({
 export const CallLogMutationResponseSchema = z.looseObject({
   successful: z.boolean().describe('Whether the CRM call activity was created or accepted.'),
   logId: EntityIdSchema.describe('Connector-assigned CRM activity identifier.').optional(),
+  contactId: EntityIdSchema.describe('CRM contact identifier resolved by the connector during call creation.').optional(),
   returnMessage: ReturnMessageSchema.describe('Optional connector status message.').optional(),
 }).describe('Result of creating a CRM call activity.');
 
