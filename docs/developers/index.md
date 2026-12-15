@@ -66,6 +66,22 @@ App Connect builds on RingCentral Embeddable and supplies:
 - plugin execution before or alongside CRM logging
 - optional appointment support for connectors that implement it
 
+## Joint Client and Server Testing
+
+Use the joint Playwright suite to reproduce problems that cross the extension and Server boundary. Check out both repositories, install their dependencies with `npm ci`, and install Playwright Chromium from the Client checkout with `npx playwright install chromium`.
+
+From the Client checkout, run:
+
+```sh
+npm run test:e2e:joint
+```
+
+The runner uses the sibling `rc-unified-crm-extension` checkout by default. Set `AC_JOINT_SERVER_DIR` to use a Server checkout at another path. The selected Server checkout must include the joint test launcher. The runner builds both checkouts, runs the unpacked extension in headless Chromium, and starts the real Server and Pipedrive connector with a temporary SQLite database and simulated provider responses. The first scenario creates a call log and updates the same activity.
+
+Playwright writes its results to `test-results-joint/` in the Client checkout. The scenario timeline includes both Git revisions, the extension events, Server responses, and the resulting CRM and database records. Failed runs retain a browser trace. Use `npm run test:e2e:joint -- --output <directory>` to keep results from a diagnostic rerun alongside the original failure.
+
+For a diagnostic rerun, set `AC_JOINT_SERVER_TRACE=1` to include the Server request ID and trace action names. For breakpoints, set `AC_JOINT_DEBUG=1` and `E2E_HEADLESS=0` before running the same command. Playwright pauses before the first call event. Attach Node Inspector to the local address printed by the runner, set extension source breakpoints in Chromium DevTools, and resume in Playwright. The debug builds enable TypeScript source maps on both sides. Resume Server within the extension's 30-second HTTP timeout when a request is in flight.
+
 ## Main References
 
 - [Manifest](manifest.md)
