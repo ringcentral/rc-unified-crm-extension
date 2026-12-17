@@ -4,40 +4,31 @@
 
 In App Connect, RingCentral's [AI Assistant](https://www.ringcentral.com/ringex/ai-assistant.html) helps save you time by taking critical call notes for you, so that you can place a greater focus on the person you are speaking with. 
 
-## Turning on AI Assistant
+## Availability
 
-App Connect's AI features are currently in beta. During this phase, you can enable these features by navigating to Settings > Advanced features and toggling "Smart Note (Beta)" on. 
+AI Assistant is always on when your RingCentral account supports AI features. There is nothing to turn on.
 
-<figure markdown>
-  ![Quick Access badge](../img/settings-ai-assistant.png){ .mw-400 }
-  <figcaption>Turning on AI Assistant and Smart Notes under Settings</figcaption>
-</figure>
+## Auto-starting AI Assistant
 
-!!! tip "AI assistant can be enabled independently on every device"
-    Disabling AI Assistant in App Connect will not disable AI assistent in the RingCentral desktop application, and vice-versa.
-
-### Auto-enabling AI Assistant
-
-Users can toggle the "Auto-start AI Assistant" feature to automatically generate smart notes and transcription for every call. 
+Under **Settings → Phone**, users can toggle "Auto-start AI Assistant" to automatically generate smart notes and a transcript for every call.
 
 ## Live transcription
 
-AI Assistant, when enabled for your phone call, will show you a live transcript of your call.
+During a call, AI Assistant shows you a live transcript of your call.
 
 <figure markdown>
   ![Quick Access badge](../img/transcription-ai-live-transcript.png)
   <figcaption>RingCentral's AI Assistant in App Connect providing a live transcription of a call</figcaption>
 </figure>
 
-## AI generated summaries, action items and more
+## AI generated summaries and notes
 
-When your phone call is complete, AI Assistant will process the phone call to generate a number of artifacts to help you in key follow-up activities. AI Assistant will generate the following:
+When your phone call is complete, AI Assistant processes the call and generates the following for you to use in follow-up activities:
 
 * Transcript
-* Call summary
-* Recap of key take aways
-* Tasks and action items
-* Decisions made
+* Call summary (AI notes)
+
+AI Assistant's summary may also include highlights such as key take-aways, tasks and action items, and decisions made. For richer artifacts such as bulleted summaries, sentiment, and AI scores across every call, see [AI Conversation Expert (ACE) logging](ace.md) and [What does App Connect cost?](../troubleshooting/app-connect-cost.md#which-one-is-right-for-you).
 
 <figure markdown>
   ![Quick Access badge](../img/transcription-ai-notes.png)
@@ -50,6 +41,8 @@ When your phone call is complete, AI Assistant will process the phone call to ge
 
 See [What does App Connect cost?](../troubleshooting/app-connect-cost.md) for the full picture.
 
-App Connect has the ability to log all AI-generated artifacts in your CRM, making sure your system of record has a complete record of the phone call. 
+App Connect can log the AI Assistant's **AI notes/summary** and **transcript** in your CRM, so your system of record has a complete record of the phone call.
 
-
+* The call log is created first. The AI notes and transcript are added to the same record when they become available after the call ends, so there can be a short delay. See the [call logging sequence](logging.md#call-logging-sequence).
+* Under **Settings → Call log details**, you can choose whether to include **AI notes/summary** and **Transcript**. Both are included by default. See [Controlling what information gets logged](logging.md#controlling-what-information-gets-logged).
+* Not every CRM connector logs these artifacts in the same way, and some CRMs limit the length of a transcript. For example, NetSuite truncates transcripts over 4,000 words.
