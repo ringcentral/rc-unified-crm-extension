@@ -41,7 +41,9 @@ When you login successfully, the Chrome extension will automatically update to s
 
 And with that, you will be connected to Insightly and ready to begin using the integration. 
 
-When reconnecting a connection created before App Connect recorded the Insightly instance ID, sign in to the original RingCentral account and use the existing Insightly API key. Once the connection succeeds, you can rotate the key in Insightly and reconnect with the new one.
+You can reconnect with a newly generated Insightly API key at any time, including for connections created before App Connect recorded the Insightly instance ID.
+
+If an Insightly user was previously connected from a different RingCentral account (or from a record that did not store one), connecting with a valid API key moves the connection to the RingCentral account you are signed in to.
 
 ## Setting up phone number matching to properly match contacts
 

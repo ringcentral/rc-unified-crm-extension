@@ -33,18 +33,19 @@ const validateApiKeyLogin = (({ rcAccountId }) => {
     }
 }) satisfies ValidateApiKeyLogin;
 
-const validateApiKeyUserSave: ValidateApiKeyUserSave = ({ existingUser, platformUserInfo, rcAccountId, accessToken }) => {
+const validateApiKeyUserSave: ValidateApiKeyUserSave = ({ existingUser, platformUserInfo, rcAccountId }) => {
     const loginDenial = validateApiKeyLogin({ rcAccountId });
     if (loginDenial) return loginDenial;
     if (!existingUser) return;
 
     const savedInstanceId = existingUser.platformAdditionalInfo?.insightlyInstanceId;
-    // Disconnect clears accessToken, but older logins also stored the authenticated key in connector data.
-    const savedApiKey = existingUser.accessToken || existingUser.platformAdditionalInfo?.apiKey;
+    // Legacy records have no saved instance ID, so any key verified by Insightly may bind them to its instance.
     const matchesInstance = savedInstanceId == null
-        ? typeof savedApiKey === 'string' && savedApiKey.length > 0 && savedApiKey === accessToken
-        : savedInstanceId === platformUserInfo.platformAdditionalInfo?.insightlyInstanceId;
-    if (existingUser.platform !== 'insightly' || existingUser.rcAccountId !== rcAccountId || !matchesInstance) {
+        || savedInstanceId === platformUserInfo.platformAdditionalInfo?.insightlyInstanceId;
+    // The submitted key was just verified against Insightly, so the caller controls this Insightly user.
+    // The saved rcAccountId and key are therefore not compared: a successful login rebinds the record to the
+    // current RingCentral account and key.
+    if (existingUser.platform !== 'insightly' || !matchesInstance) {
         return {
             messageType: 'warning',
             message: 'This Insightly connection could not be verified for your RingCentral account.'
