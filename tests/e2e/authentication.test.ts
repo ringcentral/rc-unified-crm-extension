@@ -205,11 +205,10 @@ describe('Authentication App-level E2E', () => {
   });
 
   test.each([
-    ['no previous key', insightly.rcAccountId, '', undefined],
-    ['a different stored key', insightly.rcAccountId, '', 'different-original-key'],
-    ['a different RingCentral account', 'another-account', '', insightly.apiKey],
-    ['a different active key', insightly.rcAccountId, 'different-original-key', insightly.apiKey],
-  ])('rejects a legacy reconnect with %s', async (_reason, rcAccountId, savedAccessToken, legacyApiKey) => {
+    ['no previous key', '', undefined],
+    ['a different stored key', '', 'different-original-key'],
+    ['a different active key', 'different-original-key', insightly.apiKey],
+  ])('links a legacy record with %s using a newly generated key', async (_reason, savedAccessToken, legacyApiKey) => {
     const settings = { language: { value: 'en-US' } };
     await UserModel.create({
       ...insightly.expectedPersistedUser,
@@ -217,33 +216,72 @@ describe('Authentication App-level E2E', () => {
       platformAdditionalInfo: { apiUrl: insightly.apiBaseUrl, apiKey: legacyApiKey },
       userSettings: settings,
     });
-    const original = (await UserModel.findByPk(insightly.userId)).toJSON();
-    const { rc, crm } = mockInsightlyLogin({ rcAccountId });
-    const result = await loginToInsightly();
-    expect(result.status).toBe(400);
-    expect(result.data.jwtToken).toBeUndefined();
-    expect((await UserModel.findByPk(insightly.userId)).toJSON()).toMatchObject(original);
+    const apiKey = 'e2e-insightly-new-key';
+    const { rc, crm } = mockInsightlyLogin({ apiKey });
+    const result = await loginToInsightly(apiKey);
+    expect(result.status).toBe(200);
+    expect(jwt.decodeJwt(result.data.jwtToken).id).toBe(insightly.userId);
+    expect((await UserModel.findByPk(insightly.userId)).toJSON()).toMatchObject({
+      accessToken: apiKey,
+      rcAccountId: insightly.rcAccountId,
+      platformAdditionalInfo: { insightlyInstanceId: insightly.crmUserResponse.INSTANCE_ID },
+      userSettings: settings,
+    });
     rc.done();
     crm.done();
   });
 
-  test.each([
-    ['different RingCentral account', 'another-account', insightly.crmUserResponse.INSTANCE_ID, insightly.rcAccountId],
-    ['different Insightly instance', insightly.rcAccountId, 91919, insightly.rcAccountId],
-    ['missing legacy owner', insightly.rcAccountId, insightly.crmUserResponse.INSTANCE_ID, null],
-  ])('rejects an existing identity with a %s before writing credentials or issuing a session', async (_reason, rcAccountId, instanceId, savedAccountId) => {
+  test('rejects an existing identity with a different Insightly instance before writing credentials or issuing a session', async () => {
     const settings = { language: { value: 'en-US' } };
-    await UserModel.create({ ...insightly.expectedPersistedUser, rcAccountId: savedAccountId, userSettings: settings });
+    await UserModel.create({ ...insightly.expectedPersistedUser, userSettings: settings });
     const apiKey = 'e2e-insightly-unaccepted-key';
-    const { rc, crm } = mockInsightlyLogin({ apiKey, rcAccountId, instanceId });
+    const { rc, crm } = mockInsightlyLogin({ apiKey, instanceId: 91919 });
     const response = await loginToInsightly(apiKey);
     expect(response.status).toBe(400);
     expect(response.data.jwtToken).toBeUndefined();
     expect((await UserModel.findByPk(insightly.userId)).toJSON()).toMatchObject({
       accessToken: insightly.apiKey,
-      rcAccountId: savedAccountId,
+      rcAccountId: insightly.rcAccountId,
       platformAdditionalInfo: { insightlyInstanceId: insightly.crmUserResponse.INSTANCE_ID },
       userSettings: settings,
+    });
+    rc.done();
+    crm.done();
+  });
+
+  test.each([
+    ['a different RingCentral account', 'another-account'],
+    ['a missing owner', null],
+  ])('rebinds an existing identity with %s to the current RingCentral account when the instance matches', async (_reason, savedAccountId) => {
+    const settings = { language: { value: 'en-US' } };
+    await UserModel.create({ ...insightly.expectedPersistedUser, rcAccountId: savedAccountId, userSettings: settings });
+    const apiKey = 'e2e-insightly-rebound-key';
+    const { rc, crm } = mockInsightlyLogin({ apiKey });
+    const response = await loginToInsightly(apiKey);
+    expect(response.status).toBe(200);
+    expect(jwt.decodeJwt(response.data.jwtToken).id).toBe(insightly.userId);
+    expect((await UserModel.findByPk(insightly.userId)).toJSON()).toMatchObject({
+      accessToken: apiKey,
+      rcAccountId: insightly.rcAccountId,
+      platformAdditionalInfo: { insightlyInstanceId: insightly.crmUserResponse.INSTANCE_ID },
+      userSettings: settings,
+    });
+    rc.done();
+    crm.done();
+  });
+
+  test('links a legacy record that has no owner or instance ID', async () => {
+    await UserModel.create({
+      ...insightly.expectedPersistedUser,
+      rcAccountId: null,
+      platformAdditionalInfo: { apiUrl: insightly.apiBaseUrl },
+    });
+    const { rc, crm } = mockInsightlyLogin();
+    const response = await loginToInsightly();
+    expect(response.status).toBe(200);
+    expect((await UserModel.findByPk(insightly.userId)).toJSON()).toMatchObject({
+      rcAccountId: insightly.rcAccountId,
+      platformAdditionalInfo: { insightlyInstanceId: insightly.crmUserResponse.INSTANCE_ID },
     });
     rc.done();
     crm.done();

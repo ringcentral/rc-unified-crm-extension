@@ -14,7 +14,7 @@ If your CRM connector supports screen pops, use the **Call-pop** settings to cho
 | Setting                         | Description |
 |---------------------------------|-------------|
 | Open contact from incoming call | Determines if and when App Connect will open the matched contact in the CRM for an **incoming call**. Allowed values are: Disable, On first ring, and on answer. |
-| Open contact from outgoing call | Determines if and when App Connect will open the matched contact in the CRM for an **outgoing call**. Allowed values are: Disable, On first ring, and on answer. |
+| Open contact from outgoing call | Determines if and when App Connect will open the matched contact in the CRM for an **outgoing call**. Allowed values are: Disable and On first ring. |
 | Open contact after creating it  | If enabled, will cause App Connect to open the CRM to the page to edit a contact immediately upon creating the contact via App Connect. This is especially helpful when you want to augment the newly created contact with more data. |
 
 

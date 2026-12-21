@@ -55,6 +55,8 @@ environment:
   OAUTH_TOKEN_ENCRYPTION_KEY: ${env:OAUTH_TOKEN_ENCRYPTION_KEY}
 ```
 
+A transient database connection error during startup can return HTTP 503 with `Retry-After`. The delay starts at 5 seconds and doubles up to 30 seconds after repeated failures. The first request after the delay starts one initialization attempt for that app instance, and concurrent requests share it. A successful retry restores service in the same Lambda execution environment.
+
 Retain the production artifact's post-install lock and dependency inventory with its source revision and Node/npm versions for SCA and rollback. Root development locks are not committed, so an external scan job must resolve the current manifests or consume the generated, verified lock instead of reusing an old checkout snapshot. See [dependency verification](../operations/dependency-security-todo.md#verification).
 
 ### Migrate existing OAuth tokens on the test instance

@@ -593,6 +593,34 @@ describe('Log Handler', () => {
       expect(result.returnMessage.message).toContain('Contact not found for number');
     });
 
+    test('saves and returns the contact resolved by the connector during inbound logging', async () => {
+      await UserModel.create(mockUser);
+      const mockConnector = {
+        getAuthType: jest.fn().mockResolvedValue('apiKey'),
+        getBasicAuth: jest.fn().mockReturnValue('base64-encoded'),
+        canResolveCallLogContact: jest.fn().mockReturnValue(true),
+        createCallLog: jest.fn().mockResolvedValue({ logId: 'crm-log-id', resolvedContactId: 'resolved-contact-id' })
+      };
+      connectorRegistry.getConnector.mockReturnValue(mockConnector);
+      const callLog = { ...mockIncomingData.logInfo, direction: 'Inbound', from: undefined };
+
+      const result = await logHandler.createCallLog({
+        platform: mockUser.platform,
+        userId: mockUser.id,
+        incomingData: { ...mockIncomingData, contactId: null, logInfo: callLog },
+        hashedAccountId: 'hashed-123',
+        isFromSSCL: false
+      });
+
+      expect(mockConnector.canResolveCallLogContact).toHaveBeenCalledWith({ callLog });
+      expect(mockConnector.createCallLog).toHaveBeenCalledWith(expect.objectContaining({
+        contactInfo: expect.objectContaining({ id: null }),
+      }));
+      expect(result).toMatchObject({ successful: true, logId: 'crm-log-id', contactId: 'resolved-contact-id' });
+      const savedLog = await CallLogModel.findOne({ where: { sessionId: callLog.sessionId } });
+      expect(savedLog).toMatchObject({ contactId: 'resolved-contact-id' });
+    });
+
     test('should successfully create call log with apiKey auth', async () => {
       // Arrange
       await UserModel.create(mockUser);
@@ -608,12 +636,17 @@ describe('Log Handler', () => {
       };
       connectorRegistry.getConnector.mockReturnValue(mockConnector);
       composeCallLog.mockReturnValue('Composed log details');
+      const incomingData = {
+        ...mockIncomingData,
+        recordingUrl: 'https://media.example/recording.mp3',
+        recordingDownloadLink: 'https://media.example/download.mp3'
+      };
 
       // Act
       const result = await logHandler.createCallLog({
         platform: 'testCRM',
         userId: 'test-user-id',
-        incomingData: mockIncomingData,
+        incomingData,
         hashedAccountId: 'hashed-123',
         isFromSSCL: false
       });
@@ -623,8 +656,12 @@ describe('Log Handler', () => {
       expect(result.logId).toBe('new-log-123');
       expect(mockConnector.getBasicAuth).toHaveBeenCalledWith({ apiKey: 'test-access-token' });
       expect(mockConnector.createCallLog).toHaveBeenCalledWith(expect.objectContaining({
+        callLog: incomingData.logInfo,
         activityCompletionReady: true
       }));
+      const [createParams] = mockConnector.createCallLog.mock.calls[0];
+      expect(createParams).not.toHaveProperty('recordingUrl');
+      expect(createParams).not.toHaveProperty('recordingDownloadLink');
 
       // Verify call log was saved to database
       const savedLog = await CallLogModel.findOne({ where: { sessionId: 'session-123' } });
@@ -1381,6 +1418,8 @@ describe('Log Handler', () => {
         startTime: new Date().toISOString(),
         duration: 180,
         result: 'Completed',
+        status: { code: 'Disconnected' },
+        recordingUrl: 'https://media.example/recording.mp3',
         voicemailLink: 'https://ringcentral.github.io/ringcentral-media-reader/?media=voicemail-content',
         voicemailMessageId: 'voicemail-123',
         ringcx: { disposition: { name: 'Resolved' }, queue: { name: 'Support' } },
@@ -1401,6 +1440,8 @@ describe('Log Handler', () => {
       expect(result.logId).toBe('log-1');
       expect(result.updatedNote).toBe('Updated note');
       expect(mockConnector.updateCallLog).toHaveBeenCalledWith(expect.objectContaining({
+        status: incomingData.status,
+        recordingUrl: incomingData.recordingUrl,
         voicemailLink: incomingData.voicemailLink,
         voicemailMessageId: incomingData.voicemailMessageId,
         activityCompletionReady: false
