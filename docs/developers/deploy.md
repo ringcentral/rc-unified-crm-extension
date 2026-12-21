@@ -138,7 +138,7 @@ Common variables:
 | `APP_HOST` | Local host bind value for development. |
 | `PORT` | Local server port. |
 | `APP_SERVER_SECRET_KEY` | Shared secret used by the app server. |
-| `OAUTH_TOKEN_ENCRYPTION_KEY` | Dedicated key for encrypting stored OAuth credentials. Set it to 32 random bytes encoded as standard Base64. Use a different key for each environment and supply it through the deployment environment. |
+| `OAUTH_TOKEN_ENCRYPTION_KEY` | Optional dedicated key for encrypting stored OAuth credentials. If unset, credentials are stored without encryption; a set but malformed key fails startup, and removing the key after credentials were encrypted makes them unreadable. Set it to 32 random bytes encoded as standard Base64. Use a different key for each environment and supply it through the deployment environment. |
 | `AC_DATABASE_URL` | Preferred App Connect Sequelize database URL. Use `sqlite:...` for SQLite or `postgres://...` / `postgresql://...` for Postgres. |
 | `DATABASE_URL` | Backward-compatible database URL. Used only when `AC_DATABASE_URL` is unset. |
 | `DATABASE_SSL` | Optional Postgres SSL override. When unset, localhost database hosts use SSL off and other Postgres hosts use SSL on. |

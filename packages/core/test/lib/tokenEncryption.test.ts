@@ -67,10 +67,20 @@ describe('stored OAuth credential encryption', () => {
     expect(() => decryptStoredCredential(stored, scope)).toThrow('does not match');
   });
 
-  it('rejects missing and invalid keys before writing credentials', () => {
+  it('stores credentials as plaintext when no key is configured', () => {
     delete process.env.OAUTH_TOKEN_ENCRYPTION_KEY;
-    expect(() => assertTokenEncryptionKeyConfigured()).toThrow('is not configured');
-    expect(() => encryptStoredCredential('sample-provider-token', scope)).toThrow('is not configured');
+    expect(() => assertTokenEncryptionKeyConfigured()).not.toThrow();
+    expect(encryptStoredCredential('sample-provider-token', scope)).toBe('sample-provider-token');
+    expect(decryptStoredCredential('sample-provider-token', scope)).toBe('sample-provider-token');
+  });
+
+  it('cannot read an encrypted credential when no key is configured', () => {
+    const stored = encryptStoredCredential('sample-provider-token', scope);
+    delete process.env.OAUTH_TOKEN_ENCRYPTION_KEY;
+    expect(() => decryptStoredCredential(stored, scope)).toThrow('is not configured');
+  });
+
+  it('rejects invalid keys before writing credentials', () => {
 
     process.env.OAUTH_TOKEN_ENCRYPTION_KEY = `${Buffer.alloc(32, 7).toString('base64')} `;
     expect(() => assertTokenEncryptionKeyConfigured()).toThrow('must be 32 bytes');

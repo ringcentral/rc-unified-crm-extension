@@ -6,10 +6,13 @@ const KEY_BYTES = 32;
 const NONCE_BYTES = 12;
 const TAG_BYTES = 16;
 
-function readEncryptionKey(): Buffer {
+// Returns null when OAUTH_TOKEN_ENCRYPTION_KEY is not configured, which disables
+// encryption (credentials are stored as plaintext). A configured but malformed
+// key still throws so a typo never silently downgrades to plaintext.
+function readEncryptionKey(): Buffer | null {
   const configuredKey = process.env.OAUTH_TOKEN_ENCRYPTION_KEY;
   if (!configuredKey) {
-    throw new Error('OAUTH_TOKEN_ENCRYPTION_KEY is not configured');
+    return null;
   }
 
   const key = Buffer.from(configuredKey, 'base64');
@@ -39,6 +42,10 @@ export function assertTokenEncryptionKeyConfigured(): void {
   readEncryptionKey();
 }
 
+export function isTokenEncryptionEnabled(): boolean {
+  return readEncryptionKey() !== null;
+}
+
 export function isEncryptedCredential(value: string): boolean {
   return value.startsWith(PREFIX);
 }
@@ -49,6 +56,9 @@ export function encryptStoredCredential(value: string, scope: string): string {
   }
 
   const key = readEncryptionKey();
+  if (!key) {
+    return value;
+  }
   const keyId = getKeyId(key);
   const nonce = randomBytes(NONCE_BYTES);
   const cipher = createCipheriv('aes-256-gcm', key, nonce, { authTagLength: TAG_BYTES });
@@ -76,6 +86,9 @@ export function decryptStoredCredential(value: string, scope: string): string {
   }
 
   const key = readEncryptionKey();
+  if (!key) {
+    throw new Error('OAUTH_TOKEN_ENCRYPTION_KEY is not configured but the stored credential is encrypted');
+  }
   if (keyId !== getKeyId(key)) {
     throw new Error('OAuth token encryption key does not match stored credential');
   }
