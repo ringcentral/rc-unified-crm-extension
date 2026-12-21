@@ -1,5 +1,6 @@
 import {
   assertTokenEncryptionKeyConfigured,
+  requireTokenEncryptionKey,
   decryptStoredCredential,
   encryptStoredCredential,
   isEncryptedCredential
@@ -72,6 +73,11 @@ describe('stored OAuth credential encryption', () => {
     expect(() => assertTokenEncryptionKeyConfigured()).not.toThrow();
     expect(encryptStoredCredential('sample-provider-token', scope)).toBe('sample-provider-token');
     expect(decryptStoredCredential('sample-provider-token', scope)).toBe('sample-provider-token');
+  });
+
+  it('requires a key for migrations', () => {
+    delete process.env.OAUTH_TOKEN_ENCRYPTION_KEY;
+    expect(() => requireTokenEncryptionKey()).toThrow('is not configured');
   });
 
   it('cannot read an encrypted credential when no key is configured', () => {

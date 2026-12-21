@@ -42,6 +42,14 @@ export function assertTokenEncryptionKeyConfigured(): void {
   readEncryptionKey();
 }
 
+// Migration entry points must not run without a key: encryption would silently
+// no-op and report success with zero updated rows.
+export function requireTokenEncryptionKey(): void {
+  if (!readEncryptionKey()) {
+    throw new Error('OAUTH_TOKEN_ENCRYPTION_KEY is not configured');
+  }
+}
+
 export function isTokenEncryptionEnabled(): boolean {
   return readEncryptionKey() !== null;
 }

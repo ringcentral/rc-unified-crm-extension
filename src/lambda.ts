@@ -52,9 +52,9 @@ exports.migrateOAuthTokenStorage = async (event?: { table?: string; afterId?: st
         }
     }
 
-    const { assertTokenEncryptionKeyConfigured } = require('@app-connect/core/lib/tokenEncryption');
+    const { requireTokenEncryptionKey } = require('@app-connect/core/lib/tokenEncryption');
     const { migrateOAuthTokenSchema, migrateOAuthTokenBatch } = require('@app-connect/core/lib/migrateOAuthTokenStorage');
-    assertTokenEncryptionKeyConfigured();
+    requireTokenEncryptionKey();
     try {
         if (singleUser) {
             return await migrateOAuthTokenBatch({ table: 'users', userId });

@@ -1,6 +1,6 @@
 import { QueryTypes, Sequelize, Transaction } from 'sequelize';
 import { encryptLegacyTokenRow, USER_TOKEN_STORAGE_LENGTH, VINSOLUTIONS_SUPPORT_TOKEN_CACHE_PREFIX } from '../models/tokenStorageFields';
-import { assertTokenEncryptionKeyConfigured } from './tokenEncryption';
+import { requireTokenEncryptionKey } from './tokenEncryption';
 
 const TOKEN_COLUMNS = {
     users: ['accessToken', 'refreshToken'],
@@ -98,7 +98,7 @@ async function migrateOAuthTokenBatch(
             throw new Error('OAuth token backfill userId requires the users table and no cursor');
         }
     }
-    assertTokenEncryptionKeyConfigured();
+    requireTokenEncryptionKey();
 
     const sqlite = sequelize.getDialect() === 'sqlite';
     const { name, columns, jsonColumn } = BACKFILL_TABLES[table];
