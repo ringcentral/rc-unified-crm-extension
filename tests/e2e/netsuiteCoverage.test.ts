@@ -294,6 +294,7 @@ describe('NetSuite expanded App-level E2E', () => {
       contact: {
         id: contacts.create.customerId,
         name: contacts.create.newContactName,
+        type: contacts.create.appRequestBody.newContactType,
       },
     });
     expect(crmBody).toEqual(contacts.create.expectedCrmBody);
