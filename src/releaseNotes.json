@@ -3,10 +3,6 @@
         "global": [
             {
                 "type": "Better",
-                "description": "Open contact from outgoing call now offers Disable and On first ring. Saved On answer settings now work as On first ring."
-            },
-            {
-                "type": "Better",
                 "description": "Select a CRM during setup by clicking its row."
             },
             {
@@ -23,10 +19,6 @@
     },
     "2.0.10": {
         "global": [
-            {
-                "type": "Better",
-                "description": "Open contact from outgoing call now offers Disable and On first ring. Saved On answer settings now work as On first ring."
-            },
             {
                 "type": "Better",
                 "description": "Select a CRM during setup by clicking its row."
