@@ -59,13 +59,20 @@ A transient database connection error during startup can return HTTP 503 with `R
 
 Retain the production artifact's post-install lock and dependency inventory with its source revision and Node/npm versions for SCA and rollback. Root development locks are not committed, so an external scan job must resolve the current manifests or consume the generated, verified lock instead of reusing an old checkout snapshot. See [dependency verification](../operations/dependency-security-todo.md#verification).
 
-### Migrate existing OAuth tokens on the test instance
+### Migrate existing OAuth tokens
+
+Encryption is optional at runtime: without `OAUTH_TOKEN_ENCRYPTION_KEY` the server stores
+OAuth credentials as plaintext. Migrating existing rows is different. The migration
+Lambda refuses to run without a key, because it would otherwise report `updated: 0` and
+look successful.
 
 Send OAuth traffic to the new server revision once it is ready. Older revisions expect
-plaintext credentials. New user token columns use `VARCHAR(3500)`. During table
-synchronization, PostgreSQL upgrades widen undersized legacy columns to `TEXT` and
-preserve existing columns with enough capacity. If `DISABLE_SYNC_DB_TABLE` is set,
-invoke the migration function before sending OAuth traffic so it can widen the columns.
+plaintext credentials and cannot read encrypted values. New user token columns use
+`VARCHAR(3500)`. During table synchronization, PostgreSQL upgrades widen undersized legacy
+columns to `TEXT` and preserve existing columns with enough capacity. If
+`DISABLE_SYNC_DB_TABLE` is set, invoke the migration Lambda before sending OAuth traffic. It widens the columns, then backfills one batch; the Lambda has no widening-only mode.
+
+#### Migration function
 
 Invoke the `migrateOAuthTokenStorage` Lambda through AWS IAM. If your local test file
 needs the function declaration, add this entry under `functions`.
@@ -84,12 +91,41 @@ existing schema and returns `nextAfterId: null`.
 
 For a table-wide migration, start with an event such as `{"table":"users"}` and repeat the invocation with the
 returned `nextAfterId` as `afterId` until `nextAfterId` is `null`. Run the same
-sequence for `adminConfigs` and `cache`.
+sequence for `adminConfigs` and `cache`. Each batch scans at most 100 rows and locks them
+with `FOR UPDATE`, so a concurrent token refresh can wait briefly. Completed batches are
+idempotent: rerunning one does not encrypt a value twice.
 
-The response reports `scanned`, `updated`, and `nextAfterId`. A second pass through
-each table should report zero updated rows. Verify OAuth login, refresh, and disconnect
-and check stored values with a database-only identity. Restrict access to backups made
-before migration until they expire.
+The response reports `scanned`, `updated`, and `nextAfterId`.
+
+#### Production runbook
+
+`T` is the moment traffic moves to the new revision.
+
+| When | Action | Proceed when |
+| --- | --- | --- |
+| T − 1 working day | Generate the production key (32 random bytes, standard Base64) and store it in a secret manager as well as the deployment environment. Losing it makes every encrypted credential unrecoverable. Set the same key on every function that touches tokens: `app`, `clearExpiredCache`, `backfillCallLogAiNotes`, and `migrateOAuthTokenStorage`. Prepare a way to invoke the migration Lambda against the production database. | The new revision starts and the migration Lambda can connect to the production database. |
+| T − 30 min | Widening runs when a new-revision instance starts and synchronizes tables, so start one new-revision instance at low traffic (with no traffic routed to it) to widen the narrow legacy columns to `TEXT`. The change takes a brief table lock. If `DISABLE_SYNC_DB_TABLE` is set, startup skips it and the migration Lambda is the only way to widen: it widens, then backfills one batch, so run it only after T. | Table definitions show enough capacity and the old revision still serves normally. |
+| T − 10 min | Start the new revision and run health checks. The old revision keeps serving traffic. Keep the new revision away from requests and background jobs that write tokens. | Health checks pass and every function reports the same key configured. |
+| T | Stop routing requests to the old revision. Wait for in-flight requests and background jobs to leave the token read and write paths, then let the new revision take over. | Only the new revision, which can decrypt, reads or writes tokens. |
+| T + 5 to 15 min | Smoke test login and token refresh with a test account. Run a few backfill batches and watch refresh error rate, database lock waits, and batch duration. | Smoke tests pass and the metrics stay stable. |
+| T + 15 to 45 min | Backfill `users`, `adminConfigs`, and `cache` one table at a time. Save `nextAfterId` after each successful batch. | The cursor of all three tables returns `null`. |
+| T + 45 to 60 min | Rerun each table and confirm `updated` is `0`. Run a read-only count of plaintext values: for `users.accessToken`, `users.refreshToken`, `adminConfigs.adminAccessToken`, `adminConfigs.adminRefreshToken`, the JSON fields in `users.platformAdditionalInfo` (`bhRestToken`, `vinsLeadManagementAccessToken`, `vinsCallTrackingAccessToken`), and `caches.data.accessToken`, count non-empty values that do not start with `ac-token:`. Spot check login, refresh, and disconnect. | The plaintext count is `0` and the checks pass. |
+
+The plaintext count has no built-in query; write it for your database. Treat the
+`vinsolutions-connected` marker in `users.accessToken` as expected plaintext.
+
+#### Rollback
+
+Once a backfill batch has run, do not return to the old revision: it cannot read
+encrypted values. Roll back by staying on the new revision with the same key. The
+migration has no decrypt-back tool. To stop partway, stop invoking batches. Rows already
+encrypted stay encrypted and the rest stay readable as plaintext.
+
+Never remove or replace the key after credentials have been encrypted. Replacing it
+requires re-encrypting the credentials written with the original key.
+
+After the migration, check stored values with a database-only identity. Restrict access
+to backups made before migration, which contain plaintext credentials, until they expire.
 
 ## Heroku Deployment
 
