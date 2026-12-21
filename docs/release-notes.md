@@ -5,12 +5,14 @@
 - Better: Select a CRM during setup by clicking its row.
 - Fix: Finishing CRM authorization no longer disconnects you right after you sign in.
 - Fix: You can reconnect Insightly with a newly generated API key at any time, including connections created before App Connect recorded the Insightly instance ID. Connecting with a valid key moves the connection to the RingCentral account you are signed in to.
+- Fix: Creating a NetSuite contact no longer fails when NetSuite defaults new customers to Individual. The placeholder company is now created as a company, and the new contact is returned with its type.
 
 ## 2.0.10
 
 - Better: Select a CRM during setup by clicking its row.
 - Fix: Finishing CRM authorization no longer disconnects you right after you sign in.
 - Fix: You can reconnect Insightly with a newly generated API key at any time, including connections created before App Connect recorded the Insightly instance ID. Connecting with a valid key moves the connection to the RingCentral account you are signed in to.
+- Fix: Creating a NetSuite contact no longer fails when NetSuite defaults new customers to Individual. The placeholder company is now created as a company, and the new contact is returned with its type.
 
 ## 2.1.9
 
