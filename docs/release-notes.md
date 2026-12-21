@@ -1,5 +1,12 @@
 # Release notes
 
+## 2.0.10
+
+- Better: Open contact from outgoing call now offers Disable and On first ring. Saved On answer settings now work as On first ring.
+- Better: Select a CRM during setup by clicking its row.
+- Fix: Finishing CRM authorization no longer disconnects you right after you sign in.
+- Fix: You can reconnect Insightly with a newly generated API key at any time, including connections created before App Connect recorded the Insightly instance ID. Connecting with a valid key moves the connection to the RingCentral account you are signed in to.
+
 ## 2.1.9
 
 - New: Select call categories during RingCX wrap-up. RingCX prompts you to select a category from each required group before submitting.
