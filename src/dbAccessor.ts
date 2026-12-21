@@ -5,10 +5,19 @@ const { sequelize } = /** @type {any} */ (require('@app-connect/core/models/sequ
 const logger = /** @type {any} */ (require('@app-connect/core/lib/logger'));
 // require('dotenv').config();
 /**
- * @param {{ dbQuery: string }} input
+ * Pass {"dbQuery": "<sql>"} to run SQL, or {"migrateOAuthTokens": {"table": "users"}}
+ * to run one OAuth token encryption batch. Migration errors are thrown so the
+ * invocation fails instead of looking successful.
+ * @param {{ dbQuery?: string, migrateOAuthTokens?: { table?: string, afterId?: string, userId?: string } }} input
  * @returns {Promise<unknown>}
  */
 async function executeQuery(input) {
+    if (input && input.migrateOAuthTokens !== undefined) {
+        const { runOAuthTokenMigration } = /** @type {any} */ (require('@app-connect/core/lib/runOAuthTokenMigration'));
+        const result = await runOAuthTokenMigration(input.migrateOAuthTokens);
+        logger.info(JSON.stringify(result));
+        return result;
+    }
     try {
         logger.info(input.dbQuery);
         const result = await sequelize.query(input.dbQuery);

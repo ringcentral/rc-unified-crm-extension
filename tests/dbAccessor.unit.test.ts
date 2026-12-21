@@ -42,6 +42,21 @@ describe('dbAccessor', () => {
     await expect(dbAccessor.app({ dbQuery: 'bad sql' })).resolves.toBeUndefined();
     expect(logger.error).toHaveBeenCalledWith('query failed');
   });
+
+  test('runs an OAuth token migration batch and rethrows its errors', async () => {
+    const dbAccessor = loadDbAccessor({ queryImpl: jest.fn() });
+    const runOAuthTokenMigration = jest.fn()
+      .mockResolvedValueOnce({ scanned: 2, updated: 2, nextAfterId: null })
+      .mockRejectedValueOnce(new Error('OAuth token storage migration failed'));
+    jest.doMock('@app-connect/core/lib/runOAuthTokenMigration', () => ({ runOAuthTokenMigration }));
+    const { sequelize } = require('@app-connect/core/models/sequelize');
+
+    await expect(dbAccessor.app({ migrateOAuthTokens: { table: 'users' } })).resolves.toEqual({ scanned: 2, updated: 2, nextAfterId: null });
+    expect(runOAuthTokenMigration).toHaveBeenCalledWith({ table: 'users' });
+    await expect(dbAccessor.app({ migrateOAuthTokens: { table: 'users' } })).rejects.toThrow('migration failed');
+    expect(sequelize.query).not.toHaveBeenCalled();
+    jest.dontMock('@app-connect/core/lib/runOAuthTokenMigration');
+  });
 });
 
 export {};

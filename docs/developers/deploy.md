@@ -70,7 +70,7 @@ Send OAuth traffic to the new server revision once it is ready. Older revisions 
 plaintext credentials and cannot read encrypted values. New user token columns use
 `VARCHAR(3500)`. During table synchronization, PostgreSQL upgrades widen undersized legacy
 columns to `TEXT` and preserve existing columns with enough capacity. If
-`DISABLE_SYNC_DB_TABLE` is set, invoke the migration Lambda before sending OAuth traffic. It widens the columns, then backfills one batch; the Lambda has no widening-only mode.
+`DISABLE_SYNC_DB_TABLE` is set, widen the columns with the `dbAccessor` Lambda before sending OAuth traffic (see below).
 
 #### Migration function
 
@@ -97,6 +97,48 @@ idempotent: rerunning one does not encrypt a value twice.
 
 The response reports `scanned`, `updated`, and `nextAfterId`.
 
+#### Widening columns with dbAccessor
+
+The `dbAccessor` Lambda runs the SQL in `{"dbQuery": "..."}`. It only logs query errors
+and does not fail the invocation, so check the function logs and rerun the check query.
+
+Check the current types:
+
+```json
+{"dbQuery": "SELECT table_name, column_name, data_type, character_maximum_length FROM information_schema.columns WHERE (table_name = 'users' AND column_name IN ('accessToken','refreshToken')) OR (table_name = 'adminConfigs' AND column_name IN ('adminAccessToken','adminRefreshToken')) ORDER BY table_name, column_name"}
+```
+
+`users` columns need widening when they are `character varying` shorter than 3500.
+`adminConfigs` columns need widening unless they are `text`. Then run:
+
+```json
+{"dbQuery": "ALTER TABLE \"users\" ALTER COLUMN \"accessToken\" TYPE TEXT, ALTER COLUMN \"refreshToken\" TYPE TEXT"}
+```
+
+```json
+{"dbQuery": "ALTER TABLE \"adminConfigs\" ALTER COLUMN \"adminAccessToken\" TYPE TEXT, ALTER COLUMN \"adminRefreshToken\" TYPE TEXT"}
+```
+
+Rerun the check query. All four columns should be `text`.
+
+#### Running the migration through dbAccessor
+
+If you do not deploy a separate `migrateOAuthTokenStorage` function, invoke `dbAccessor`
+with the same event under `migrateOAuthTokens`. The Lambda needs `OAUTH_TOKEN_ENCRYPTION_KEY`
+in its environment. Migration errors fail the invocation, unlike SQL errors.
+
+```json
+{"migrateOAuthTokens": {"table": "users"}}
+```
+
+```json
+{"migrateOAuthTokens": {"table": "users", "afterId": "<nextAfterId from the previous response>"}}
+```
+
+```json
+{"migrateOAuthTokens": {"userId": "8017"}}
+```
+
 #### Production runbook
 
 `T` is the moment traffic moves to the new revision.
@@ -104,7 +146,7 @@ The response reports `scanned`, `updated`, and `nextAfterId`.
 | When | Action | Proceed when |
 | --- | --- | --- |
 | T − 1 working day | Generate the production key (32 random bytes, standard Base64) and store it in a secret manager as well as the deployment environment. Losing it makes every encrypted credential unrecoverable. Set the same key on every function that touches tokens: `app`, `clearExpiredCache`, `backfillCallLogAiNotes`, and `migrateOAuthTokenStorage`. Prepare a way to invoke the migration Lambda against the production database. | The new revision starts and the migration Lambda can connect to the production database. |
-| T − 30 min | Widening runs when a new-revision instance starts and synchronizes tables, so start one new-revision instance at low traffic (with no traffic routed to it) to widen the narrow legacy columns to `TEXT`. The change takes a brief table lock. If `DISABLE_SYNC_DB_TABLE` is set, startup skips it and the migration Lambda is the only way to widen: it widens, then backfills one batch, so run it only after T. | Table definitions show enough capacity and the old revision still serves normally. |
+| T − 30 min | At low traffic, widen the narrow legacy columns to `TEXT` through the `dbAccessor` Lambda (see [Widening columns](#widening-columns-with-dbaccessor)). The change takes a brief table lock and does not backfill anything. | Table definitions show `text` for all four columns and the old revision still serves normally. |
 | T − 10 min | Start the new revision and run health checks. The old revision keeps serving traffic. Keep the new revision away from requests and background jobs that write tokens. | Health checks pass and every function reports the same key configured. |
 | T | Stop routing requests to the old revision. Wait for in-flight requests and background jobs to leave the token read and write paths, then let the new revision take over. | Only the new revision, which can decrypt, reads or writes tokens. |
 | T + 5 to 15 min | Smoke test login and token refresh with a test account. Run a few backfill batches and watch refresh error rate, database lock waits, and batch duration. | Smoke tests pass and the metrics stay stable. |
