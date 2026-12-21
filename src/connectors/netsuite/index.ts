@@ -883,6 +883,7 @@ async function createCallLog({ user, contactInfo, authHeader, callLog, additiona
                 else {
                     let companyPostBody: any = {
                         companyName: 'RingCentral_CRM_Extension_Placeholder_Company',
+                        isPerson: false,
                         comments: "This company was created automatically by the RingCentral App Connect. Feel free to edit, or associate this company's contacts to more appropriate records.",
                     };
                     if (oneWorldEnabled !== undefined && oneWorldEnabled === true) {
@@ -1317,6 +1318,7 @@ async function createContact({ user, authHeader, phoneNumber, newContactName, ne
                         let companyPostBody: any = {
                             companyName: 'RingCentral_CRM_Extension_Placeholder_Company',
                             entityId: 'RingCentral_CRM_Extension_Placeholder_Company',
+                            isPerson: false,
                             comments: "This company was created automatically by the RingCentral App Connect. Feel free to edit, or associate this company's contacts to more appropriate records.",
                         };
                         if (oneWorldEnabled !== undefined && oneWorldEnabled === true) {
@@ -1673,7 +1675,8 @@ async function createContact({ user, authHeader, phoneNumber, newContactName, ne
         return {
             contactInfo: {
                 id: contactId,
-                name: newContactName
+                name: newContactName,
+                type: newContactType
             },
             returnMessage: {
                 message: displayMessage,

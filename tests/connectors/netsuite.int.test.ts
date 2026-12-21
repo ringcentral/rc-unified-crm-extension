@@ -1759,7 +1759,8 @@ describe('Netsuite Connector', () => {
             // Create placeholder company
             nock(apiUrl)
                 .post('/services/rest/record/v1/customer', body =>
-                    body.companyName === 'RingCentral_CRM_Extension_Placeholder_Company'
+                    body.companyName === 'RingCentral_CRM_Extension_Placeholder_Company' &&
+                    body.isPerson === false
                 )
                 .reply(201, {}, { location: '/services/rest/record/v1/customer/1000' });
 
@@ -2411,6 +2412,7 @@ describe('Netsuite Connector', () => {
             nock(apiUrl)
                 .post('/services/rest/record/v1/customer', body =>
                     body.companyName === 'RingCentral_CRM_Extension_Placeholder_Company' &&
+                    body.isPerson === false &&
                     body.subsidiary?.id === 10
                 )
                 .reply(201, {}, { location: '/services/rest/record/v1/customer/650' });

@@ -59,6 +59,7 @@ describe('NetSuite contact creation branches', () => {
             {
                 companyName: 'RingCentral_CRM_Extension_Placeholder_Company',
                 entityId: 'RingCentral_CRM_Extension_Placeholder_Company',
+                isPerson: false,
                 comments: "This company was created automatically by the RingCentral App Connect. Feel free to edit, or associate this company's contacts to more appropriate records.",
                 subsidiary: { id: 10 }
             },

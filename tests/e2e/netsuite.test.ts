@@ -125,6 +125,44 @@ describe('NetSuite App-level E2E', () => {
     nock.cleanAll();
   });
 
+  test('creates a placeholder company when NetSuite defaults customers to Individual', async () => {
+    const companyId = '6201';
+    const contactId = '6101';
+    const newContactName = 'Taylor Morgan';
+    const providerScope = nock(providerBaseUrl)
+      .matchHeader('authorization', authHeader)
+      .post('/services/rest/query/v1/suiteql', body => body.q.includes('FROM customer WHERE companyName ='))
+      .reply(200, { count: 0, items: [] })
+      .post('/services/rest/record/v1/customer')
+      .reply((_uri, body) => {
+        if (body.isPerson === false) {
+          return [201, {}, { location: `/services/rest/record/v1/customer/${companyId}` }];
+        }
+        return [400, {
+          'o:errorDetails': [{ detail: 'Please enter value(s) for: First Name, Last Name.' }],
+        }];
+      })
+      .post('/services/rest/record/v1/contact', body => body.company?.id === companyId && body.phone === phoneNumber)
+      .reply(201, {}, { location: `/services/rest/record/v1/contact/${contactId}` });
+
+    const response = await client.post('/contact', {
+      phoneNumber,
+      newContactName,
+      newContactType: 'contact',
+    }, { params: { jwtToken } });
+
+    expect(response.status).toBe(200);
+    expect(response.data).toMatchObject({
+      successful: true,
+      returnMessage: {
+        message: expect.stringContaining('placeholder company'),
+        messageType: 'success',
+      },
+      contact: { id: contactId, name: newContactName, type: 'contact' },
+    });
+    expect(providerScope.isDone()).toBe(true);
+  });
+
   test('completes a contact-to-call-log HTTP flow', async () => {
     const interfaces = await client.get('/implementedInterfaces', {
       params: { platform },
