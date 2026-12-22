@@ -5,6 +5,7 @@
  */
 
 const nock = require('nock');
+const moment = require('moment');
 const insightly = require('../../src/connectors/insightly');
 const { createMockUser, createMockContact, createMockCallLog, createMockMessage, createMockExistingCallLog, createMockExistingMessageLog } = require('../fixtures/connectorMocks');
 
@@ -1323,6 +1324,127 @@ describe('Insightly Connector', () => {
             expect(capturedBody.DETAILS).toContain('Fax document link');
             expect(capturedBody.DETAILS).toContain('https://fax.example.com/document.pdf');
             expect(capturedBody.DETAILS).toContain('RingCentral App Connect');
+        });
+    });
+
+    // ==================== Message Log Date Format ====================
+    describe('message log date format', () => {
+        const mockContact = createMockContact({ id: 101, name: 'John Doe', phoneNumber: '+14155551234', type: 'Contact' });
+        const creationTime = '2024-01-15T14:30:45.000Z';
+        const configuredSettings = { messageLogDateFormat: { value: 'DD/MM/YYYY HH:mm:ss' } };
+        // Insightly formats titles/details in process-local time, so expected values are computed with moment too.
+        const configuredDate = moment(creationTime).format('DD/MM/YYYY');
+        const configuredTime = moment(creationTime).format('HH:mm:ss');
+        const legacyTime = moment(creationTime).format('hh:mm A');
+
+        function buildUser(dateFormatSettings) {
+            return {
+                ...mockUser,
+                timezoneOffset: 0,
+                userSettings: { ...mockUser.userSettings, ...dateFormatSettings }
+            };
+        }
+
+        function mockUserInfo() {
+            nock(apiUrl)
+                .get('/v3.1/users/me')
+                .reply(200, { USER_ID: 12345, FIRST_NAME: 'Test', LAST_NAME: 'User' });
+        }
+
+        async function createEventBody(dateFormatSettings, links = {}) {
+            let capturedBody;
+            mockUserInfo();
+            nock(apiUrl)
+                .post('/v3.1/events', body => {
+                    capturedBody = body;
+                    return true;
+                })
+                .reply(201, { EVENT_ID: 501 });
+            nock(apiUrl)
+                .post('/v3.1/events/501/links')
+                .reply(201, {});
+
+            const result = await insightly.createMessageLog({
+                user: buildUser(dateFormatSettings),
+                contactInfo: mockContact,
+                authHeader,
+                message: createMockMessage({ creationTime }),
+                additionalSubmission: null,
+                recordingLink: null,
+                faxDocLink: null,
+                ...links
+            });
+            expect(result.logId).toBe(501);
+            return capturedBody;
+        }
+
+        it('should use the configured date and time in the SMS title and details', async () => {
+            const body = await createEventBody(configuredSettings);
+
+            expect(body.TITLE).toBe(`SMS conversation with John Doe - ${configuredDate}`);
+            expect(body.DETAILS).toContain(`\nConversation summary\n${configuredDate}\n`);
+            expect(body.DETAILS).not.toContain(moment(creationTime).format('dddd, MMMM DD, YYYY'));
+            expect(body.DETAILS).toContain(`John Doe (+14155551234) ${configuredTime}\nTest message content\n`);
+        });
+
+        it.each([
+            ['Voicemail', { recordingLink: 'https://recording.example.com/voicemail.mp3' }, 'Voicemail left by John Doe'],
+            ['Fax', { faxDocLink: 'https://fax.example.com/document.pdf' }, 'Fax document sent from John Doe']
+        ])('should use the configured date in the %s title', async (_messageType, links, titlePrefix) => {
+            const body = await createEventBody(configuredSettings, links);
+
+            expect(body.TITLE).toBe(`${titlePrefix} - ${configuredDate}`);
+        });
+
+        it.each([
+            ['no date format setting', {}],
+            ['the default date format', { messageLogDateFormat: { value: 'default' } }],
+            ['an unsupported date format', { messageLogDateFormat: { value: 'YYYY' } }]
+        ])('should keep the legacy SMS date formats with %s', async (_label, dateFormatSettings) => {
+            const body = await createEventBody(dateFormatSettings);
+
+            expect(body.TITLE).toBe(`SMS conversation with John Doe - ${moment(creationTime).format('YY/MM/DD')}`);
+            expect(body.DETAILS).toContain(`\nConversation summary\n${moment(creationTime).format('dddd, MMMM DD, YYYY')}\n`);
+            expect(body.DETAILS).toContain(`John Doe (+14155551234) ${legacyTime}\nTest message content\n`);
+        });
+
+        it('should keep START_DATE_UTC and END_DATE_UTC unchanged when a date format is configured', async () => {
+            const body = await createEventBody(configuredSettings);
+
+            expect(body.START_DATE_UTC).toBe(creationTime);
+            expect(body.END_DATE_UTC).toBe(creationTime);
+        });
+
+        it.each([
+            ['configured', configuredSettings, configuredTime],
+            ['legacy', { messageLogDateFormat: { value: 'default' } }, legacyTime]
+        ])('should append the new SMS line with the %s time format on update', async (_label, dateFormatSettings, expectedTime) => {
+            let capturedBody;
+            nock(apiUrl)
+                .get('/v3.1/events/301')
+                .reply(200, {
+                    EVENT_ID: 301,
+                    DETAILS: '\nConversation(1 messages)\nBEGIN\n------------\nFirst message\n------------\nEND\n'
+                });
+            mockUserInfo();
+            nock(apiUrl)
+                .put('/v3.1/events', body => {
+                    capturedBody = body;
+                    return true;
+                })
+                .reply(200, { EVENT_ID: 301 });
+
+            await insightly.updateMessageLog({
+                user: buildUser(dateFormatSettings),
+                contactInfo: mockContact,
+                existingMessageLog: createMockExistingMessageLog({ thirdPartyLogId: '301' }),
+                message: createMockMessage({ creationTime, subject: 'Second message' }),
+                authHeader
+            });
+
+            expect(capturedBody.DETAILS).toContain(`John Doe (+14155551234) ${expectedTime}\nSecond message\n------------\nEND`);
+            expect(capturedBody.DETAILS).toContain('Conversation(2 messages)');
+            expect(capturedBody.END_DATE_UTC).toBe(creationTime);
         });
     });
 

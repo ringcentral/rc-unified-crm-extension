@@ -2707,6 +2707,65 @@ describe('Log Handler', () => {
       expect(mockConnector.createMessageLog).not.toHaveBeenCalled();
     });
 
+    test('formats a new shared SMS conversation log with the user message log date format', async () => {
+      await UserModel.create({
+        id: 'test-user-id',
+        platform: 'testCRM',
+        accessToken: 'test-token',
+        rcAccountId: 'rc-account-123',
+        timezoneOffset: '0',
+        userSettings: {
+          messageLogDateFormat: { value: 'DD/MM/YYYY HH:mm:ss' }
+        },
+        platformAdditionalInfo: {}
+      });
+
+      const mockConnector = {
+        getAuthType: jest.fn().mockResolvedValue('apiKey'),
+        getBasicAuth: jest.fn().mockReturnValue('base64-encoded'),
+        getLogFormatType: jest.fn().mockReturnValue('text/plain'),
+        createMessageLog: jest.fn().mockResolvedValue({
+          logId: 'shared-crm-log',
+          returnMessage: { message: 'Conversation logged', messageType: 'success', ttl: 2000 }
+        }),
+        updateMessageLog: jest.fn()
+      };
+      connectorRegistry.getConnector.mockReturnValue(mockConnector);
+
+      const result = await logHandler.createMessageLog({
+        platform: 'testCRM',
+        userId: 'test-user-id',
+        incomingData: {
+          logInfo: {
+            messages: [{ id: 'shared-format-message-1', type: 'SMS', lastModifiedTime: '2024-01-15T14:30:45.000Z' }],
+            entities: [
+              {
+                recordType: 'AliveMessage',
+                direction: 'Inbound',
+                from: { name: 'Agent One' },
+                creationTime: '2024-01-15T14:30:45.000Z',
+                subject: 'Hello',
+              }
+            ],
+            correspondents: [{ phoneNumber: '+15550000001' }],
+            conversationId: 'shared-format-conversation',
+            conversationLogId: 'shared-format-conversation-log',
+            creationTime: '2024-01-15T14:30:45.000Z',
+            owner: { name: 'Owner Agent' }
+          },
+          contactId: 'contact-shared',
+          contactName: 'Shared Contact',
+          additionalSubmission: {}
+        }
+      });
+
+      expect(result.successful).toBe(true);
+      const { sharedSMSLogContent } = mockConnector.createMessageLog.mock.calls[0][0];
+      expect(sharedSMSLogContent.subject).toBe('SMS conversation with Shared Contact');
+      expect(sharedSMSLogContent.body).toContain('Started: 15/01/2024 at 14:30:45');
+      expect(sharedSMSLogContent.body).toContain('Shared Contact said on 15/01/2024 14:30:45:');
+    });
+
     describe('when a concurrent request saved the message log first', () => {
       function buildUniqueConstraintError() {
         const error = new Error('Validation error');
@@ -3060,6 +3119,35 @@ describe('Log Handler', () => {
       expect(messageRows.map((a) => a.id).sort()).toEqual(['msg-1', 'msg-3']);
       expect(messageRows.every((a) => a.thirdPartyLogId === 'crm-entry-1')).toBe(true);
       expect(messageRows.every((a) => a.contactId === 'contact-123')).toBe(true);
+    });
+
+    test.each([
+      ['the configured message log date format', { messageLogDateFormat: { value: 'DD/MM/YYYY HH:mm:ss' } }, 'SMS conversation with Test Contact - 02/01/2024 09:00:00', 'Started: 02/01/2024 at 09:00:00', 'said on 02/01/2024 09:00:00:'],
+      ['the legacy formats when the setting is default', { messageLogDateFormat: { value: 'default' } }, 'SMS conversation with Test Contact - 01/02/2024 09:00 AM', 'Started: Tuesday, January 02, 2024 at 09:00 AM', 'said on 2024-01-02 09:00 AM:'],
+    ])('composes the selected-message entry with %s', async (_label, userSettings, subject, startedLine, entryTime) => {
+      await UserModel.create({
+        id: 'test-user-id',
+        platform: 'testCRM',
+        rcAccountId: 'rc-account-1',
+        accessToken: 'test-token',
+        timezoneOffset: '+00:00',
+        userSettings,
+        platformAdditionalInfo: {},
+      });
+      const mockConnector = buildSelectiveConnector();
+      connectorRegistry.getConnector.mockReturnValue(mockConnector);
+
+      const result = await logHandler.createMessageLog({
+        platform: 'testCRM',
+        userId: 'test-user-id',
+        incomingData: buildIncomingData(['msg-3']),
+      });
+
+      expect(result.successful).toBe(true);
+      const { sharedSMSLogContent } = mockConnector.createMessageLog.mock.calls[0][0];
+      expect(sharedSMSLogContent.subject).toBe(subject);
+      expect(sharedSMSLogContent.body).toContain(startedLine);
+      expect(sharedSMSLogContent.body).toContain(entryTime);
     });
 
     test('logs the selection for a platform whose manifest has no selected-message flag', async () => {

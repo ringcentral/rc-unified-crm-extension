@@ -1153,6 +1153,121 @@ describe('Pipedrive Connector', () => {
         });
     });
 
+    // ==================== Message Log Date Format ====================
+    describe('message log date format', () => {
+        const mockContact = createMockContact({ id: 101, name: 'John Doe', phoneNumber: '+14155551234' });
+        const creationTime = '2024-01-15T14:30:45.000Z';
+        const mockMessageData = createMockMessage({ creationTime });
+        const configuredSettings = { messageLogDateFormat: { value: 'DD/MM/YYYY HH:mm:ss' } };
+
+        async function createLogAndCaptureBody({ userSettings, recordingLink = null, faxDocLink = null }) {
+            nock(`https://${hostname}`)
+                .get('/v1/users/me')
+                .reply(200, { data: { name: 'Test User' } }, mockRateLimitHeaders);
+            nock(`https://${hostname}`)
+                .get('/api/v2/persons/101')
+                .reply(200, { data: { org_id: 201 } }, mockRateLimitHeaders);
+            nock(`https://${hostname}`)
+                .get('/v1/activityTypes')
+                .reply(200, {
+                    data: [{ name: 'SMS', key_string: 'sms', active_flag: true }]
+                }, mockRateLimitHeaders);
+            let capturedBody;
+            nock(`https://${hostname}`)
+                .post('/api/v2/activities', body => {
+                    capturedBody = body;
+                    return true;
+                })
+                .reply(201, { data: { id: 701 } }, mockRateLimitHeaders);
+
+            await pipedrive.createMessageLog({
+                user: { ...mockUser, timezoneOffset: 0, userSettings },
+                contactInfo: mockContact,
+                authHeader,
+                message: mockMessageData,
+                additionalSubmission: { deals: 201 },
+                recordingLink,
+                faxDocLink
+            });
+            return capturedBody;
+        }
+
+        it('should use the configured date and time formats for an SMS log', async () => {
+            const body = await createLogAndCaptureBody({ userSettings: configuredSettings });
+
+            expect(body.subject).toBe('SMS conversation with John Doe - 15/01/2024');
+            expect(body.note).toContain('<br><b>SMS conversation with John Doe - 15/01/2024</b><br>');
+            expect(body.note).toContain('<b>Conversation summary</b><br>15/01/2024<br>');
+            expect(body.note).not.toContain('Monday, January 15, 2024');
+            expect(body.note).toContain('<li>John Doe (+14155551234) 14:30:45<br><b>Test message content</b></li>');
+        });
+
+        it.each([
+            ['Voicemail', { recordingLink: 'https://recording.example.com/voicemail.mp3' }, 'Voicemail left by John Doe - 15/01/2024'],
+            ['Fax', { faxDocLink: 'https://fax.example.com/document.pdf' }, 'Fax document sent from John Doe - 15/01/2024']
+        ])('should use the configured date format in the %s subject', async (_type, links, expectedSubject) => {
+            const body = await createLogAndCaptureBody({ userSettings: configuredSettings, ...links });
+
+            expect(body.subject).toBe(expectedSubject);
+            expect(body.note).toContain(`<br><b>${expectedSubject}</b><br>`);
+        });
+
+        it.each([
+            ['no messageLogDateFormat setting', {}],
+            ['the default option', { messageLogDateFormat: { value: 'default' } }],
+            ['an unsupported value', { messageLogDateFormat: { value: 'YYYY' } }]
+        ])('should keep the legacy SMS formats with %s', async (_label, userSettings) => {
+            const body = await createLogAndCaptureBody({ userSettings });
+
+            expect(body.subject).toBe('SMS conversation with John Doe - 24/01/15');
+            expect(body.note).toContain('<b>Conversation summary</b><br>Monday, January 15, 2024<br>');
+            expect(body.note).toContain('<li>John Doe (+14155551234) 02:30 PM<br>');
+        });
+
+        it('should keep the structured due_date and due_time unchanged when a format is configured', async () => {
+            const body = await createLogAndCaptureBody({ userSettings: configuredSettings });
+
+            expect(body.due_date).toBe('2024-01-15');
+            expect(body.due_time).toBe('14:30');
+        });
+
+        it.each([
+            ['the configured format', configuredSettings, '14:30:45'],
+            ['the default option', { messageLogDateFormat: { value: 'default' } }, '02:30 PM']
+        ])('should format the appended updateMessageLog line with %s', async (_label, userSettings, expectedTime) => {
+            nock('https://api.pipedrive.com')
+                .get('/v1/users/me')
+                .reply(200, { data: { name: 'Test User' } });
+            nock(`https://${hostname}`)
+                .get('/api/v2/activities/501')
+                .reply(200, {
+                    data: {
+                        id: 501,
+                        note: '<br>Conversation(1 messages)<br>BEGIN<br>------------<br><ul><li>John Doe 10:00 AM<br><b>First message</b></li></ul>------------<br>END<br>'
+                    }
+                }, mockRateLimitHeaders);
+            let capturedBody;
+            nock(`https://${hostname}`)
+                .patch('/api/v2/activities/501', body => {
+                    capturedBody = body;
+                    return true;
+                })
+                .reply(200, { data: { id: 501 } }, mockRateLimitHeaders);
+
+            await pipedrive.updateMessageLog({
+                user: { ...mockUser, timezoneOffset: 0, userSettings },
+                contactInfo: mockContact,
+                existingMessageLog: createMockExistingMessageLog({ thirdPartyLogId: '501' }),
+                message: { ...mockMessageData, subject: 'Second message' },
+                authHeader,
+                additionalSubmission: null
+            });
+
+            expect(capturedBody.note).toContain(`<li>John Doe (+14155551234) ${expectedTime}<br><b>Second message</b></li></ul>------------<br>`);
+            expect(capturedBody.note).toContain('<br>Conversation(2 messages)');
+        });
+    });
+
     // ==================== updateMessageLog ====================
     describe('updateMessageLog', () => {
         const mockContact = createMockContact({ id: 101, name: 'John Doe', phoneNumber: '+14155551234' });

@@ -55,6 +55,8 @@ async function updateMessageLog({
 
 Core uses `existingMessageLog.thirdPartyLogId`; you do not need to return the CRM log ID.
 
+When you append a message line, format its time with the user's message log date format. See [Message Log Date Format](createMessageLog.md#message-log-date-format).
+
 ## Reference
 
 === "Template"

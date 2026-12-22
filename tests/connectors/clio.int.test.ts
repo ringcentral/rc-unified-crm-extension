@@ -5,6 +5,7 @@
  */
 
 const nock = require('nock');
+const moment = require('moment');
 const clio = require('../../src/connectors/clio');
 const { mockRateLimitHeaders, createMockUser, createMockContact, createMockCallLog, createMockMessage, createMockExistingCallLog, createMockExistingMessageLog } = require('../fixtures/connectorMocks');
 
@@ -1754,6 +1755,217 @@ describe('Clio Connector', () => {
             expect(capturedBody.data.body).toContain('Fax document link');
             expect(capturedBody.data.body).toContain('https://fax.example.com/document.pdf');
             expect(capturedBody.data.body).toContain('RingCentral App Connect');
+        });
+    });
+
+    // ==================== Message Log Date Format ====================
+    describe('message log date format', () => {
+        const mockContact = createMockContact({ id: 101, name: 'John Doe', phoneNumber: '+14155551234', type: 'Person' });
+        const creationTime = '2024-01-15T14:30:45.000Z';
+        const mockMessageData = createMockMessage({ creationTime, messageStatus: 'Received', faxPageCount: 3 });
+        const configuredSettings = { messageLogDateFormat: { value: 'DD/MM/YYYY HH:mm:ss' } };
+        const faxLinks = {
+            faxDocLink: 'https://fax.example.com/view/document.pdf',
+            faxDownloadLink: 'https://fax.example.com/document.pdf'
+        };
+
+        function mockWhoAmI() {
+            nock(apiUrl)
+                .get('/api/v4/users/who_am_i.json')
+                .query({ fields: 'name' })
+                .reply(200, { data: { name: 'Test User' } }, mockRateLimitHeaders);
+        }
+
+        function mockTimeEntry(captured) {
+            nock(apiUrl)
+                .post('/api/v4/activities.json', body => {
+                    captured.timeEntry = body.data;
+                    return true;
+                })
+                .reply(201, { data: { id: 901 } }, mockRateLimitHeaders);
+        }
+
+        async function createLogAndCapture({ userSettings, message = mockMessageData, recordingLink = null, faxDocLink = null, faxDownloadLink = null }) {
+            const captured = { communication: null, timeEntry: null };
+            mockWhoAmI();
+            nock(apiUrl)
+                .post('/api/v4/communications.json', body => {
+                    captured.communication = body.data;
+                    return true;
+                })
+                .reply(201, { data: { id: 701 } }, mockRateLimitHeaders);
+            mockTimeEntry(captured);
+
+            await clio.createMessageLog({
+                user: { ...mockUser, timezoneOffset: 0, userSettings },
+                contactInfo: mockContact,
+                authHeader,
+                message,
+                additionalSubmission: { matters: 201 },
+                recordingLink,
+                faxDocLink,
+                faxDownloadLink
+            });
+            return captured;
+        }
+
+        async function updateLogAndCapture({ userSettings, message }) {
+            const captured = { communication: null, timeEntry: null };
+            nock(apiUrl)
+                .get('/api/v4/communications/401.json')
+                .query({ fields: 'body' })
+                .reply(200, {
+                    data: {
+                        id: 401,
+                        body: '\nConversation(1 messages)\nBEGIN\n------------\nFirst message\n------------\nEND\n'
+                    }
+                }, mockRateLimitHeaders);
+            mockWhoAmI();
+            nock(apiUrl)
+                .patch('/api/v4/communications/401.json', body => {
+                    captured.communication = body.data;
+                    return true;
+                })
+                .reply(200, { data: { id: 401 } }, mockRateLimitHeaders);
+            mockTimeEntry(captured);
+
+            await clio.updateMessageLog({
+                user: { ...mockUser, timezoneOffset: 0, userSettings },
+                contactInfo: mockContact,
+                existingMessageLog: createMockExistingMessageLog({ thirdPartyLogId: '401' }),
+                message,
+                authHeader,
+                additionalSubmission: { matters: 201 }
+            });
+            return captured;
+        }
+
+        it('should use the configured date and time formats for an SMS log', async () => {
+            const { communication } = await createLogAndCapture({ userSettings: configuredSettings });
+
+            expect(communication.subject).toBe('SMS conversation with John Doe - 15/01/2024');
+            expect(communication.body).toContain('\nConversation summary\n15/01/2024\n');
+            expect(communication.body).not.toContain('Monday, January 15, 2024');
+            expect(communication.body).toContain('John Doe (+14155551234) 14:30:45\nTest message content\n');
+        });
+
+        it('should use the configured date format in the Voicemail subject', async () => {
+            const { communication } = await createLogAndCapture({
+                userSettings: configuredSettings,
+                recordingLink: 'https://recording.example.com/voicemail.mp3'
+            });
+
+            expect(communication.subject).toBe('Voicemail left by John Doe - 15/01/2024');
+        });
+
+        it('should use the configured date format in the Fax subject after uploading the fax to Clio', async () => {
+            let documentBody;
+            nock('https://fax.example.com')
+                .get('/document.pdf')
+                .reply(200, Buffer.from('fake-pdf-data'));
+            nock(apiUrl)
+                .post(/\/api\/v4\/documents/, body => {
+                    documentBody = body.data;
+                    return true;
+                })
+                .reply(200, {
+                    data: {
+                        id: 503,
+                        latest_document_version: {
+                            uuid: 'fax-uuid-123',
+                            put_url: 'https://upload.clio.com/fax-upload',
+                            put_headers: [{ name: 'Content-Type', value: 'application/pdf' }]
+                        }
+                    }
+                }, mockRateLimitHeaders);
+            nock('https://upload.clio.com')
+                .put('/fax-upload')
+                .reply(200);
+            nock(apiUrl)
+                .patch(/\/api\/v4\/documents\/503/)
+                .reply(200, {
+                    data: {
+                        id: 503,
+                        latest_document_version: { fully_uploaded: true }
+                    }
+                }, mockRateLimitHeaders);
+
+            const { communication } = await createLogAndCapture({ userSettings: configuredSettings, ...faxLinks });
+
+            // uploadFaxToClio formats the subject date without the user timezone offset
+            expect(communication.subject).toBe(`Fax document sent from John Doe - ${moment(creationTime).format('DD/MM/YYYY')}`);
+            expect(communication.body).toContain('Fax uploaded to Clio successfully.');
+            // The Clio document name and received_at keep their existing formats
+            expect(documentBody.name).toBe(`Inbound Fax - John Doe - ${moment(creationTime).format('MM/DD/YYYY')}.pdf`);
+            expect(documentBody.received_at).toBe(creationTime);
+        });
+
+        it('should use the configured date format in the fallback Fax subject when the upload fails', async () => {
+            nock('https://fax.example.com')
+                .get('/document.pdf')
+                .replyWithError('Network error');
+
+            const { communication } = await createLogAndCapture({ userSettings: configuredSettings, ...faxLinks });
+
+            expect(communication.subject).toBe('Fax document sent from John Doe - 15/01/2024');
+            expect(communication.body).toContain('Fax failed to be uploaded to Clio.');
+        });
+
+        it.each([
+            ['no messageLogDateFormat setting', {}],
+            ['the default option', { messageLogDateFormat: { value: 'default' } }],
+            ['an unsupported value', { messageLogDateFormat: { value: 'YYYY' } }]
+        ])('should keep the legacy SMS formats with %s', async (_label, userSettings) => {
+            const { communication } = await createLogAndCapture({ userSettings });
+
+            expect(communication.subject).toBe('SMS conversation with John Doe - 01/15/2024');
+            expect(communication.body).toContain('\nConversation summary\nMonday, January 15, 2024\n');
+            expect(communication.body).toContain('John Doe (+14155551234) 02:30 PM\n');
+        });
+
+        it('should keep the structured received_at unchanged when a format is configured', async () => {
+            const { communication } = await createLogAndCapture({ userSettings: configuredSettings });
+
+            expect(communication.received_at).toBe(creationTime);
+        });
+
+        it.each([
+            ['the configured format', configuredSettings, 'sent on 15/01/2024 at 14:30:45'],
+            ['no messageLogDateFormat setting', {}, 'sent on 01/15/2024 at 14:30:45']
+        ])('should format the SMS time entry note with %s when creating a log', async (_label, settings, expectedSentOn) => {
+            const { timeEntry } = await createLogAndCapture({
+                userSettings: { ...settings, smsTimeTrackingEnabled: { value: true } },
+                message: { ...mockMessageData, direction: 'Outbound' }
+            });
+
+            expect(timeEntry.note).toBe(`SMS message with John Doe ${expectedSentOn}`);
+            expect(timeEntry.date).toBe(moment(creationTime).format('YYYY-MM-DD'));
+        });
+
+        it.each([
+            ['the configured format', configuredSettings, '14:30:45'],
+            ['the default option', { messageLogDateFormat: { value: 'default' } }, '02:30 PM']
+        ])('should format the appended updateMessageLog line with %s', async (_label, userSettings, expectedTime) => {
+            const { communication } = await updateLogAndCapture({
+                userSettings,
+                message: { ...mockMessageData, subject: 'Second message' }
+            });
+
+            expect(communication.body).toContain(`John Doe (+14155551234) ${expectedTime}\nSecond message\n\n------------\nEND`);
+            expect(communication.body).toContain('Conversation(2 messages)');
+        });
+
+        it.each([
+            ['the configured format', configuredSettings, 'sent on 15/01/2024 at 14:30:45'],
+            ['no messageLogDateFormat setting', {}, 'sent on 01/15/2024 at 14:30:45']
+        ])('should format the SMS time entry note with %s when updating a log', async (_label, settings, expectedSentOn) => {
+            const { timeEntry } = await updateLogAndCapture({
+                userSettings: { ...settings, smsTimeTrackingEnabled: { value: true } },
+                message: { ...mockMessageData, direction: 'Outbound', subject: 'Reply' }
+            });
+
+            expect(timeEntry.note).toBe(`SMS message with John Doe ${expectedSentOn}`);
+            expect(timeEntry.date).toBe(moment(creationTime).format('YYYY-MM-DD'));
         });
     });
 

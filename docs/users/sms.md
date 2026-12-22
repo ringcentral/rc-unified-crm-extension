@@ -26,6 +26,28 @@ The SMS templates used in App Connect are the same templates you create and mana
 |---------|-------------|
 | **Log SMS conversations automatically** | This toggles the auto log feature which will always attemp to log your SMS messages unless any conflict is found. |
 | **Open call SMS logging page after message** | This is a sub-setting under auto log. When enabled, App Connect will open a logging page when an SMS message is sent. It only prompts you in this manner for the first message logged that day. |
+| **Message log details → Date format** | Sets how dates and times appear in SMS, voicemail, and fax logs. See [Message log date format](#message-log-date-format). |
+
+### Message log date format
+
+Under **Settings → Logging → Message log details**, choose a **Date format** for the dates and times App Connect writes into SMS, voicemail, and fax logs. The options match the call log **Date format** setting:
+
+| Option | Example |
+|--------|---------|
+| **CRM default (keep current format)** | Each CRM keeps the format it already uses, such as `24/01/15` in titles and `Monday, January 15, 2024` in conversation summaries. This is the default. |
+| **General 12H** / **General 24H** | `2024-01-15 02:30:45 PM` / `2024-01-15 14:30:45` |
+| **US 12H** / **US 24H** | `01/15/2024 02:30:45 PM` / `01/15/2024 14:30:45` |
+| **EU 12H** / **EU 24H** | `15/01/2024 02:30:45 PM` / `15/01/2024 14:30:45` |
+
+When you choose a format, App Connect applies it to the text of each new log:
+
+* Titles and subjects that show only a date, such as `SMS conversation with Jane Doe - 15/01/2024`, `Voicemail left by Jane Doe - 15/01/2024`, and `Fax document sent from Jane Doe - 15/01/2024`, use the date part.
+* The conversation summary date uses the date part, and the time next to each message uses the time part, for example `14:30:45`.
+* Shared SMS and selected-message logs use both parts, for example `Started: 15/01/2024 at 14:30:45` and `Jane Doe said on 15/01/2024 14:30:45`.
+
+The setting only changes how the date is written. Times keep the timezone each CRM already uses. Date fields the CRM stores separately, such as an activity's due date or a spreadsheet's **Message Time** column, do not change. Logs that were already written keep their format; messages added to an existing daily log after you change the setting use the new format. Call logs use their own **Date format** setting under **Call log details**.
+
+Admins can set or lock this setting for everyone on the account. See [Managing settings on behalf of others](managed-settings.md#message-log-date-format).
 
 Logging SMS conversations follows many of the same rules as logging phone calls, especially as it relates to resolving conflicts and so forth. Please consult [call logging](logging.md) for more information. 
 

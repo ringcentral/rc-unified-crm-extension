@@ -63,6 +63,23 @@ The runtime calls this with different fields depending on message type.
 | `returnMessage` | Optional | UI feedback. |
 | `extraDataTracking` | Optional | Analytics/tracing data. |
 
+## Message Log Date Format
+
+Users can choose a date format for message logs. The value is stored in `user.userSettings.messageLogDateFormat.value`. It is either `default`, which means "keep the connector's existing formats," or one of the six formats offered for call logs: `YYYY-MM-DD hh:mm:ss A`, `YYYY-MM-DD HH:mm:ss`, `MM/DD/YYYY hh:mm:ss A`, `MM/DD/YYYY HH:mm:ss`, `DD/MM/YYYY hh:mm:ss A`, or `DD/MM/YYYY HH:mm:ss`. Admins can manage the value; core already merges it into `user.userSettings`.
+
+Core applies the setting to `sharedSMSLogContent` for shared SMS and selected-message logs. For normal SMS, voicemail, and fax logs, built-in connectors apply it to human-readable dates in the subject and note text. Your connector can do the same with the helper in `@app-connect/core/lib/messageLogDateFormat`:
+
+```js
+const { resolveMessageLogDateFormat } = require('@app-connect/core/lib/messageLogDateFormat');
+
+// { dateTime, date, time }, or null for a missing, `default`, or unsupported value.
+const messageLogDateFormat = resolveMessageLogDateFormat(user.userSettings);
+const messageTime = moment(message.creationTime).utcOffset(Number(user.timezoneOffset));
+const subject = `SMS conversation with ${contactInfo.name} - ${messageTime.format(messageLogDateFormat?.date ?? 'YY/MM/DD')}`;
+```
+
+`formatMessageLogDate(momentValue, { userSettings, part, legacyFormat })` does the same in one call, where `part` is `date`, `time`, or `dateTime`. When the helper returns `null`, keep your existing format so current logs do not change. The helper only picks the format string: apply your timezone offset to the moment before formatting, and keep structured CRM date fields in the format the CRM API expects. Apply the same rule to lines that [`updateMessageLog`](updateMessageLog.md) appends.
+
 ## Grouping Behavior
 
 Normal SMS/MMS/fax/voicemail logs are grouped by conversation/day. The first unlogged message calls `createMessageLog`; later messages in the same group call [`updateMessageLog`](updateMessageLog.md).

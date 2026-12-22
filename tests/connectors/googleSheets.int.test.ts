@@ -5,6 +5,7 @@
  */
 
 const nock = require('nock');
+const moment = require('moment');
 const googleSheets = require('../../src/connectors/googleSheets');
 const { createMockUser, createMockContact, createMockCallLog, createMockMessage, createMockExistingCallLog, createMockExistingMessageLog } = require('../fixtures/connectorMocks');
 
@@ -1018,6 +1019,135 @@ describe('Google Sheets Connector', () => {
             expect(messageContent).toContain('Fax document link');
             expect(messageContent).toContain('https://fax.example.com/document.pdf');
             expect(messageContent).toContain('RingCentral App Connect');
+        });
+    });
+
+    // ==================== Message Log Date Format ====================
+    describe('message log date format', () => {
+        const mockContact = createMockContact({ id: '1', name: 'John Doe', phoneNumber: '+14155551234' });
+        const creationTime = '2024-01-15T14:30:45.000Z';
+        const messageHeaders = ['ID', 'Sheet Id', 'Subject', 'Contact name', 'Message', 'Phone', 'Message Type', 'Message Time', 'Direction'];
+        const configuredSettings = { messageLogDateFormat: { value: 'DD/MM/YYYY HH:mm:ss' } };
+        // Google Sheets formats in process-local time, so expected values are computed with moment too.
+        const configuredDate = moment(creationTime).format('DD/MM/YYYY');
+        const configuredTime = moment(creationTime).format('HH:mm:ss');
+        const legacyTime = moment(creationTime).format('hh:mm A');
+
+        function buildUser(dateFormatSettings) {
+            return {
+                ...mockUser,
+                timezoneOffset: 0,
+                userSettings: { ...mockUser.userSettings, ...dateFormatSettings }
+            };
+        }
+
+        async function createLogRow(dateFormatSettings, links = {}) {
+            let capturedRow;
+            nock(sheetsApiUrl)
+                .get(`/v4/spreadsheets/${spreadsheetId}`)
+                .reply(200, { sheets: [{ properties: { title: 'Message Logs', sheetId: 2 } }] });
+            nock(sheetsApiUrl)
+                .get(`/v4/spreadsheets/${spreadsheetId}/values/Message%20Logs`)
+                .reply(200, { values: [messageHeaders] });
+            nock(sheetsApiUrl)
+                .get(`/v4/spreadsheets/${spreadsheetId}/values/Message%20Logs!1:1`)
+                .reply(200, { values: [messageHeaders] });
+            nock(sheetsApiUrl)
+                .post(`/v4/spreadsheets/${spreadsheetId}/values/Message%20Logs!A1:append`, body => {
+                    capturedRow = body.values[0];
+                    return true;
+                })
+                .query({ valueInputOption: 'RAW' })
+                .reply(200, { updates: { updatedRows: 1 } });
+
+            const result = await googleSheets.createMessageLog({
+                user: buildUser(dateFormatSettings),
+                contactInfo: mockContact,
+                authHeader,
+                message: createMockMessage({ creationTime }),
+                additionalSubmission: null,
+                recordingLink: null,
+                faxDocLink: null,
+                ...links
+            });
+            expect(result.successful).toBe(true);
+            const row: Record<string, any> = {};
+            messageHeaders.forEach((header, index) => { row[header] = capturedRow[index]; });
+            return row;
+        }
+
+        it('should use the configured date and time in the SMS subject and body', async () => {
+            const row = await createLogRow(configuredSettings);
+
+            expect(row['Subject']).toBe(`SMS conversation with John Doe - ${configuredDate}`);
+            expect(row['Message']).toContain(`\nConversation summary\n${configuredDate}\n`);
+            expect(row['Message']).not.toContain(moment(creationTime).format('dddd, MMMM DD, YYYY'));
+            expect(row['Message']).toContain(`John Doe (+14155551234) ${configuredTime}\nTest message content\n`);
+        });
+
+        it.each([
+            ['Voicemail', { recordingLink: 'https://recording.example.com/voicemail.mp3' }, 'Voicemail left by John Doe'],
+            ['Fax', { faxDocLink: 'https://fax.example.com/document.pdf' }, 'Fax document sent from John Doe']
+        ])('should use the configured date in the %s subject', async (_messageType, links, subjectPrefix) => {
+            const row = await createLogRow(configuredSettings, links);
+
+            expect(row['Subject']).toBe(`${subjectPrefix} - ${configuredDate}`);
+        });
+
+        it.each([
+            ['no date format setting', {}],
+            ['the default date format', { messageLogDateFormat: { value: 'default' } }],
+            ['an unsupported date format', { messageLogDateFormat: { value: 'YYYY' } }]
+        ])('should keep the legacy SMS date formats with %s', async (_label, dateFormatSettings) => {
+            const row = await createLogRow(dateFormatSettings);
+
+            expect(row['Subject']).toBe(`SMS conversation with John Doe - ${moment(creationTime).format('YY/MM/DD')}`);
+            expect(row['Message']).toContain(`\nConversation summary\n${moment(creationTime).format('dddd, MMMM DD, YYYY')}\n`);
+            expect(row['Message']).toContain(`John Doe (+14155551234) ${legacyTime}\nTest message content\n`);
+        });
+
+        it('should keep the Message Time column in its fixed format when a date format is configured', async () => {
+            const row = await createLogRow(configuredSettings);
+
+            expect(row['Message Time']).toBe(moment(creationTime).format('YYYY-MM-DD HH:mm:ss'));
+        });
+
+        it.each([
+            ['configured', configuredSettings, configuredTime],
+            ['legacy', { messageLogDateFormat: { value: 'default' } }, legacyTime]
+        ])('should append the new SMS line with the %s time format on update', async (_label, dateFormatSettings, expectedTime) => {
+            let capturedBody;
+            const existingBody = '\nConversation summary\nMonday, January 15, 2024\nParticipants\n    Test User\n    John Doe\n\nConversation(1 messages)\nBEGIN\n------------\nJohn Doe (+14155551234) 10:00 AM\nFirst message\n\n------------\nEND\n\n--- Created via RingCentral App Connect';
+            nock(sheetsApiUrl)
+                .get(`/v4/spreadsheets/${spreadsheetId}`)
+                .reply(200, { sheets: [{ properties: { title: 'Message Logs', sheetId: 2 } }] });
+            nock(sheetsApiUrl)
+                .get(`/v4/spreadsheets/${spreadsheetId}/values/Message%20Logs`)
+                .reply(200, {
+                    values: [
+                        messageHeaders,
+                        ['1', spreadsheetId, 'SMS', 'John Doe', existingBody, '+14155551234', 'SMS', '2024-01-15 10:00:00', 'Inbound']
+                    ]
+                });
+            nock(sheetsApiUrl)
+                .post(`/v4/spreadsheets/${spreadsheetId}/values:batchUpdate`, body => {
+                    capturedBody = body;
+                    return true;
+                })
+                .reply(200, { responses: [] });
+
+            const result = await googleSheets.updateMessageLog({
+                user: buildUser(dateFormatSettings),
+                contactInfo: mockContact,
+                existingMessageLog: createMockExistingMessageLog({ thirdPartyLogId: '1' }),
+                message: createMockMessage({ creationTime, subject: 'Second message' }),
+                authHeader
+            });
+
+            expect(result.successful).toBe(true);
+            const updatedBody = capturedBody.data[0].values[0][0];
+            expect(updatedBody).toContain(`John Doe (+14155551234) ${expectedTime}\nSecond message\n\n------------\nEND`);
+            expect(updatedBody).toContain('Conversation(2 messages)');
         });
     });
 

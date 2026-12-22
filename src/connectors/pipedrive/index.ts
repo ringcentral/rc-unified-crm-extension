@@ -10,6 +10,7 @@ const { UserModel } = /** @type {any} */ (require('@app-connect/core/models/user
 const { AdminConfigModel } = /** @type {any} */ (require('@app-connect/core/models/adminConfigModel'));
 const { findMappedCrmUserIdBySubmission } = /** @type {any} */ (require('@app-connect/core/lib/userMapping'));
 const { LOG_DETAILS_FORMAT_TYPE } = /** @type {any} */ (require('@app-connect/core/lib/constants'));
+const { resolveMessageLogDateFormat } = /** @type {any} */ (require('@app-connect/core/lib/messageLogDateFormat'));
 const logger = /** @type {any} */ (require('@app-connect/core/lib/logger'));
 const { handleDatabaseError } = /** @type {any} */ (require('@app-connect/core/lib/errorHandler'));
 const { getAccountData } = /** @type {any} */ (require('@app-connect/core/lib/accountData'));
@@ -614,14 +615,15 @@ async function createMessageLog({ user, contactInfo, correspondents, sharedSMSLo
     }
     // Case: normal SMS
     else {
+        const messageLogDateFormat = resolveMessageLogDateFormat(user.userSettings);
         const messageType = recordingLink ? 'Voicemail' : (faxDocLink ? 'Fax' : 'SMS');
         switch (messageType) {
             case 'SMS':
-                subject = `SMS conversation with ${contactInfo.name} - ${moment(message.creationTime).utcOffset(user.timezoneOffset).format('YY/MM/DD')}`;
+                subject = `SMS conversation with ${contactInfo.name} - ${moment(message.creationTime).utcOffset(user.timezoneOffset).format(messageLogDateFormat?.date ?? 'YY/MM/DD')}`;
                 note =
                     `<br><b>${subject}</b><br>` +
                     '<b>Conversation summary</b><br>' +
-                    `${moment(message.creationTime).utcOffset(user.timezoneOffset).format('dddd, MMMM DD, YYYY')}<br>` +
+                    `${moment(message.creationTime).utcOffset(user.timezoneOffset).format(messageLogDateFormat?.date ?? 'dddd, MMMM DD, YYYY')}<br>` +
                     'Participants<br>' +
                     `<ul><li><b>${userName}</b><br></li>` +
                     `<li><b>${contactInfo.name}</b></li>` +
@@ -630,7 +632,7 @@ async function createMessageLog({ user, contactInfo, correspondents, sharedSMSLo
                     'BEGIN<br>' +
                     '------------<br>' +
                     '<ul>' +
-                    `<li>${message.direction === 'Inbound' ? `${contactInfo.name} (${contactInfo.phoneNumber})` : userName} ${moment(message.creationTime).utcOffset(user.timezoneOffset).format('hh:mm A')}<br>` +
+                    `<li>${message.direction === 'Inbound' ? `${contactInfo.name} (${contactInfo.phoneNumber})` : userName} ${moment(message.creationTime).utcOffset(user.timezoneOffset).format(messageLogDateFormat?.time ?? 'hh:mm A')}<br>` +
                     `<b>${message.subject}</b></li>` +
                     '</ul>' +
                     '------------<br>' +
@@ -638,11 +640,11 @@ async function createMessageLog({ user, contactInfo, correspondents, sharedSMSLo
                     '--- Created via RingCentral App Connect';
                 break;
             case 'Voicemail':
-                subject = `Voicemail left by ${contactInfo.name} - ${moment(message.creationTime).utcOffset(user.timezoneOffset).format('YY/MM/DD')}`;
+                subject = `Voicemail left by ${contactInfo.name} - ${moment(message.creationTime).utcOffset(user.timezoneOffset).format(messageLogDateFormat?.date ?? 'YY/MM/DD')}`;
                 note = `<br><b>${subject}</b><br>Voicemail recording link: ${recordingLink} <br><br>--- Created via RingCentral App Connect`;
                 break;
             case 'Fax':
-                subject = `Fax document sent from ${contactInfo.name} - ${moment(message.creationTime).utcOffset(user.timezoneOffset).format('YY/MM/DD')}`;
+                subject = `Fax document sent from ${contactInfo.name} - ${moment(message.creationTime).utcOffset(user.timezoneOffset).format(messageLogDateFormat?.date ?? 'YY/MM/DD')}`;
                 note = `<br><b>${subject}</b><br>Fax document link: ${faxDocLink} <br><br>--- Created via RingCentral App Connect`;
                 break;
         }
@@ -717,8 +719,9 @@ async function updateMessageLog({ user, contactInfo, sharedSMSLogContent, existi
                 headers: { 'Authorization': authHeader }
             });
         logBody = getLogRes.data.data.note;
+        const messageLogDateFormat = resolveMessageLogDateFormat(user.userSettings);
         const newMessageLog =
-            `<li>${message.direction === 'Inbound' ? `${contactInfo.name} (${contactInfo.phoneNumber})` : userName} ${moment(message.creationTime).utcOffset(user.timezoneOffset).format('hh:mm A')}<br>` +
+            `<li>${message.direction === 'Inbound' ? `${contactInfo.name} (${contactInfo.phoneNumber})` : userName} ${moment(message.creationTime).utcOffset(user.timezoneOffset).format(messageLogDateFormat?.time ?? 'hh:mm A')}<br>` +
             `<b>${message.subject}</b></li>`;
         // Add new message at the end (before the closing </ul> tag inside BEGIN/END block)
         logBody = logBody.replace('</ul>------------<br>', `${newMessageLog}</ul>------------<br>`);

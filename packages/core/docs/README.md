@@ -40,7 +40,7 @@ Excluded:
 | Handlers | `handlers/admin.ts`, `handlers/auth.ts`, `handlers/calldown.ts`, `handlers/contact.ts`, `handlers/disposition.ts`, `handlers/log.ts`, `handlers/plugin.ts`, `handlers/managedAuth.ts`, `handlers/user.ts` |
 | Sequelize models | `models/accountDataModel.ts`, `models/adminConfigModel.ts`, `models/cacheModel.ts`, `models/callDownListModel.ts`, `models/callLogModel.ts`, `models/llmSessionModel.ts`, `models/messageLogModel.ts`, `models/sequelize.ts`, `models/userModel.ts` |
 | DynamoDB models | `models/dynamo/connectorSchema.ts`, `models/dynamo/lockSchema.ts`, `models/dynamo/noteCacheSchema.ts` |
-| Libraries | `lib/analytics.ts`, `lib/authSession.ts`, `lib/callLogComposer.ts`, `lib/constants.ts`, `lib/debugTracer.ts`, `lib/encode.ts`, `lib/errorHandler.ts`, `lib/generalErrorMessage.ts`, `lib/jwt.ts`, `lib/logger.ts`, `lib/oauth.ts`, `lib/ringcentral.ts`, `lib/s3ErrorLogReport.ts`, `lib/sharedSMSComposer.ts`, `lib/util.ts` |
+| Libraries | `lib/analytics.ts`, `lib/authSession.ts`, `lib/callLogComposer.ts`, `lib/constants.ts`, `lib/debugTracer.ts`, `lib/encode.ts`, `lib/errorHandler.ts`, `lib/generalErrorMessage.ts`, `lib/jwt.ts`, `lib/logger.ts`, `lib/messageLogDateFormat.ts`, `lib/oauth.ts`, `lib/ringcentral.ts`, `lib/s3ErrorLogReport.ts`, `lib/sharedSMSComposer.ts`, `lib/util.ts` |
 | Tests | `test/setup.ts`, `test/connector/**`, `test/handlers/**`, `test/lib/**`, `test/models/**`, `test/routes/**` excluding `test/mcp/**` |
 
 ## Relationship To The Package README

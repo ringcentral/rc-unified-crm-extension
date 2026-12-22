@@ -1368,7 +1368,7 @@ async function createMessageLog({ platform, userId, incomingData, hashedAccountI
                     }
                 };
             }
-            const sharedSMSLogContent = composeSharedSMSLog({ logFormat: platformModule.getLogFormatType(platform, proxyConfig), conversation: incomingData.logInfo, contactName: contactInfo.name, timezoneOffset: user.timezoneOffset, customSubject: incomingData.logInfo?.customSubject });
+            const sharedSMSLogContent = composeSharedSMSLog({ logFormat: platformModule.getLogFormatType(platform, proxyConfig), conversation: incomingData.logInfo, contactName: contactInfo.name, timezoneOffset: user.timezoneOffset, customSubject: incomingData.logInfo?.customSubject, messageLogDateFormat: user.userSettings?.messageLogDateFormat?.value });
             if (existingMessageLog) {
                 const updateMessageResult = await platformModule.updateMessageLog({ user, contactInfo, sharedSMSLogContent, existingMessageLog: existingMessageLog, authHeader, additionalSubmission, proxyConfig });
                 returnMessage = updateMessageResult?.returnMessage;
@@ -1700,6 +1700,7 @@ async function logSelectedMessagesAsSingleEntry({
         contactName: contactInfo.name,
         timezoneOffset: user.timezoneOffset,
         customSubject: incomingData.logInfo?.customSubject,
+        messageLogDateFormat: user.userSettings?.messageLogDateFormat?.value,
     });
     // Connectors that key the CRM record date off the conversation read this.
     sharedSMSLogContent.conversationCreatedDate = conversationCreatedDate;

@@ -49,6 +49,23 @@ export interface ComposeSharedSMSLogParams {
   includeTime?: boolean;
   /** Shared SMS stays newest-first. Selected-message logs opt into oldest-first. */
   entryOrder?: 'newestFirst' | 'oldestFirst';
+  /**
+   * The user's `messageLogDateFormat` setting value. Missing, `default` or
+   * unsupported values keep the legacy date formats.
+   */
+  messageLogDateFormat?: string | null;
+}
+
+/** moment.js formats the composer uses for each dated position. */
+export interface SharedSMSDateFormats {
+  /** Subject suffix when `includeTime` is set. */
+  subjectDateTime: string;
+  /** Date part of the Started and Ended summary lines. */
+  summaryDate: string;
+  /** Time part of the Started and Ended summary lines. */
+  summaryTime: string;
+  /** Timestamp of each message, note and assignment entry. */
+  entryDateTime: string;
 }
 
 export interface SharedSMSLogContent {
@@ -85,6 +102,8 @@ export interface ProcessSharedSMSEntitiesParams {
   logFormat: SharedSMSLogFormat;
   contactName: string;
   entryOrder?: 'newestFirst' | 'oldestFirst';
+  /** See ComposeSharedSMSLogParams.messageLogDateFormat. */
+  messageLogDateFormat?: string | null;
 }
 
 export interface ProcessSharedSMSEntityParams extends Omit<ProcessSharedSMSEntitiesParams, 'entities'> {
@@ -108,4 +127,6 @@ export interface ComposeSharedSMSFormattedBodyParams {
   messageCount: number;
   noteCount: number;
   formattedEntries: SharedSMSProcessedEntry[];
+  /** Defaults to the legacy formats. */
+  dateFormats?: SharedSMSDateFormats;
 }

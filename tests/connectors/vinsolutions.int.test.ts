@@ -580,6 +580,99 @@ describe('VinSolutions Connector', () => {
         });
     });
 
+    describe('message log date format', () => {
+        const contactInfo = createMockContact({ id: 501, name: 'Jane Buyer', phoneNumber: '+15551234567' });
+        const creationTime = '2024-01-15T14:30:45.000Z';
+        const configuredSettings = { messageLogDateFormat: { value: 'DD/MM/YYYY HH:mm:ss' } };
+
+        function buildUser(dateFormatSettings) {
+            return {
+                ...mockUser,
+                timezoneOffset: 0,
+                userSettings: { ...mockUser.userSettings, ...dateFormatSettings }
+            };
+        }
+
+        async function createLeadNotes(dateFormatSettings, links = {}) {
+            let capturedNotes;
+            nock(apiBase)
+                .put('/leads/id/9001', (body) => {
+                    capturedNotes = body.notes;
+                    return true;
+                })
+                .matchHeader('api_key', 'lead-api-key')
+                .reply(200, {});
+
+            const result = await vinsolutions.createMessageLog({
+                user: buildUser(dateFormatSettings),
+                contactInfo,
+                authHeader,
+                message: { id: 'msg-1', subject: 'Hello there', direction: 'Inbound', creationTime },
+                additionalSubmission: { leads: 9001 },
+                ...links
+            });
+            expect(result.returnMessage.messageType).toBe('success');
+            return capturedNotes;
+        }
+
+        it('should use the configured date in the SMS header and the configured date time in the message line', async () => {
+            const notes = await createLeadNotes(configuredSettings);
+
+            expect(notes.split('\n')[0]).toBe('SMS conversation with Jane Buyer - 15/01/2024');
+            expect(notes).toContain('[15/01/2024 14:30:45] Jane Buyer (+15551234567): Hello there');
+            expect(notes).not.toContain('Monday, January 15, 2024');
+        });
+
+        it.each([
+            ['Voicemail', { recordingLink: 'https://recording.example.com/voicemail.mp3' }, 'Voicemail left by Jane Buyer - 15/01/2024'],
+            ['Fax', { faxDocLink: 'https://fax.example.com/document.pdf' }, 'Fax document from Jane Buyer - 15/01/2024']
+        ])('should use the configured date in the %s header', async (_messageType, links, expectedHeader) => {
+            const notes = await createLeadNotes(configuredSettings, links);
+
+            expect(notes.split('\n')[0]).toBe(expectedHeader);
+        });
+
+        it.each([
+            ['no date format setting', {}],
+            ['the default date format', { messageLogDateFormat: { value: 'default' } }],
+            ['an unsupported date format', { messageLogDateFormat: { value: 'YYYY' } }]
+        ])('should keep the legacy SMS date formats with %s', async (_label, dateFormatSettings) => {
+            const notes = await createLeadNotes(dateFormatSettings);
+
+            expect(notes.split('\n')[0]).toBe('SMS conversation with Jane Buyer - Monday, January 15, 2024');
+            expect(notes).toContain('[2024-01-15 02:30 PM] Jane Buyer (+15551234567): Hello there');
+        });
+
+        it.each([
+            ['configured', configuredSettings, '[15/01/2024 14:30:45]'],
+            ['legacy', { messageLogDateFormat: { value: 'default' } }, '[2024-01-15 02:30 PM]']
+        ])('should append the new SMS entry with the %s date time format on update', async (_label, dateFormatSettings, expectedStamp) => {
+            let capturedNotes;
+            nock(apiBase)
+                .get('/leads/id/9001')
+                .query({ dealerId: 2002, userId: 1001 })
+                .reply(200, { leadId: 9001, notes: 'Existing SMS note' });
+            nock(apiBase)
+                .put('/leads/id/9001', (body) => {
+                    capturedNotes = body.notes;
+                    return true;
+                })
+                .reply(200, {});
+
+            const result = await vinsolutions.updateMessageLog({
+                user: buildUser(dateFormatSettings),
+                contactInfo,
+                existingMessageLog: { thirdPartyLogId: '9001' },
+                authHeader,
+                message: { id: 'msg-2', subject: 'Follow up message', direction: 'Inbound', creationTime },
+                additionalSubmission: { leads: 9001 }
+            });
+
+            expect(result.returnMessage).toBeUndefined();
+            expect(capturedNotes).toBe(`Existing SMS note\n\n${expectedStamp} Jane Buyer (+15551234567): Follow up message\n\n--- Updated via RingCentral App Connect`);
+        });
+    });
+
     describe('checkAndRefreshAccessToken', () => {
         it('should refresh expired lead management and call tracking tokens', async () => {
             const expiredUser = {

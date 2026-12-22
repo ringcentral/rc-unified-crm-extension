@@ -6,6 +6,7 @@ import type {
     ProcessSharedSMSEntitiesParams,
     ProcessSharedSMSEntityParams,
     SharedSMSConversation,
+    SharedSMSDateFormats,
     SharedSMSEntity,
     SharedSMSEntityCounts,
     SharedSMSLogContent,
@@ -17,6 +18,29 @@ import type {
 
 const moment = require('moment-timezone');
 const { LOG_DETAILS_FORMAT_TYPE } = require('./constants');
+const { parseMessageLogDateFormat } = require('./messageLogDateFormat');
+
+const LEGACY_SHARED_SMS_DATE_FORMATS: SharedSMSDateFormats = Object.freeze({
+    subjectDateTime: 'MM/DD/YYYY hh:mm A',
+    summaryDate: 'dddd, MMMM DD, YYYY',
+    summaryTime: 'hh:mm A',
+    entryDateTime: 'YYYY-MM-DD hh:mm A'
+});
+
+// Maps the user's message-log date format onto each dated position. Missing,
+// `default` or unsupported values keep the legacy formats unchanged.
+function getSharedSMSDateFormats(messageLogDateFormat?: string | null): SharedSMSDateFormats {
+    const resolvedFormat = parseMessageLogDateFormat(messageLogDateFormat);
+    if (!resolvedFormat) {
+        return LEGACY_SHARED_SMS_DATE_FORMATS;
+    }
+    return {
+        subjectDateTime: resolvedFormat.dateTime,
+        summaryDate: resolvedFormat.date,
+        summaryTime: resolvedFormat.time,
+        entryDateTime: resolvedFormat.dateTime
+    };
+}
 
 // `user.timezoneOffset` is stored as a string such as "-4" or "5.5" (hours).
 // moment ignores offset strings without a colon, so those must be numbers.
@@ -38,7 +62,8 @@ function composeSharedSMSLog({
     timezoneOffset,
     customSubject,
     includeTime = false,
-    entryOrder = 'newestFirst'
+    entryOrder = 'newestFirst',
+    messageLogDateFormat
 }: ComposeSharedSMSLogParams): SharedSMSLogContent {
     const conversationCreatedDate = applyTimezoneOffset(moment(conversation?.creationTime), timezoneOffset);
     const conversationUpdatedDate = applyTimezoneOffset(moment(findLatestModifiedTime(conversation.messages)), timezoneOffset);
@@ -48,7 +73,8 @@ function composeSharedSMSLog({
         contactName,
         conversationCreatedDate,
         customSubject,
-        includeTime
+        includeTime,
+        dateTimeFormat: getSharedSMSDateFormats(messageLogDateFormat).subjectDateTime
     });
 
     const body = composeBody({
@@ -58,7 +84,8 @@ function composeSharedSMSLog({
         conversationCreatedDate,
         conversationUpdatedDate,
         timezoneOffset,
-        entryOrder
+        entryOrder,
+        messageLogDateFormat
     });
 
     return { subject, body };
@@ -88,17 +115,19 @@ function composeSubject({
     contactName,
     conversationCreatedDate,
     customSubject,
-    includeTime
+    includeTime,
+    dateTimeFormat = LEGACY_SHARED_SMS_DATE_FORMATS.subjectDateTime
 }: {
     logFormat: SharedSMSLogFormat;
     contactName: string;
     conversationCreatedDate?: any;
     customSubject?: string | null;
     includeTime?: boolean;
+    dateTimeFormat?: string;
 }): string {
     const trimmedCustomSubject = typeof customSubject === 'string' ? customSubject.trim() : '';
     const dateSuffix = includeTime && conversationCreatedDate?.isValid?.()
-        ? ` - ${conversationCreatedDate.format('MM/DD/YYYY hh:mm A')}`
+        ? ` - ${conversationCreatedDate.format(dateTimeFormat)}`
         : '';
     const title = trimmedCustomSubject || `SMS conversation with ${contactName}${dateSuffix}`;
 
@@ -122,17 +151,20 @@ function composeBody({
     conversationCreatedDate,
     conversationUpdatedDate,
     timezoneOffset,
-    entryOrder
+    entryOrder,
+    messageLogDateFormat
 }: ComposeSharedSMSBodyParams): string {
     const agents = gatherAgents(conversation.entities || []);
     const ownerInfo = getOwnerInfo(conversation);
     const { messageCount, noteCount } = countEntities(conversation.entities || []);
+    const dateFormats = getSharedSMSDateFormats(messageLogDateFormat);
     const formattedEntries = processEntities({
         entities: conversation.entities || [],
         timezoneOffset,
         logFormat,
         contactName,
-        entryOrder
+        entryOrder,
+        messageLogDateFormat
     });
 
     switch (logFormat) {
@@ -145,7 +177,8 @@ function composeBody({
                 ownerInfo,
                 messageCount,
                 noteCount,
-                formattedEntries
+                formattedEntries,
+                dateFormats
             });
         case LOG_DETAILS_FORMAT_TYPE.MARKDOWN:
             return composeMarkdownBody({
@@ -156,7 +189,8 @@ function composeBody({
                 ownerInfo,
                 messageCount,
                 noteCount,
-                formattedEntries
+                formattedEntries,
+                dateFormats
             });
         case LOG_DETAILS_FORMAT_TYPE.PLAIN_TEXT:
         default:
@@ -168,7 +202,8 @@ function composeBody({
                 ownerInfo,
                 messageCount,
                 noteCount,
-                formattedEntries
+                formattedEntries,
+                dateFormats
             });
     }
 }
@@ -237,7 +272,8 @@ function processEntities({
     timezoneOffset,
     logFormat,
     contactName,
-    entryOrder = 'newestFirst'
+    entryOrder = 'newestFirst',
+    messageLogDateFormat
 }: ProcessSharedSMSEntitiesParams): SharedSMSProcessedEntry[] {
     const processedEntries: SharedSMSProcessedEntry[] = [];
 
@@ -246,7 +282,8 @@ function processEntities({
             entity,
             timezoneOffset,
             logFormat,
-            contactName
+            contactName,
+            messageLogDateFormat
         });
         if (entry) {
             processedEntries.push(entry);
@@ -265,11 +302,12 @@ function processEntity({
     entity,
     timezoneOffset,
     logFormat,
-    contactName
+    contactName,
+    messageLogDateFormat
 }: ProcessSharedSMSEntityParams): SharedSMSProcessedEntry | null {
     const creationTime = entity.creationTime;
     const momentTime = applyTimezoneOffset(moment(creationTime), timezoneOffset);
-    const formattedTime = momentTime.format('YYYY-MM-DD hh:mm A');
+    const formattedTime = momentTime.format(getSharedSMSDateFormats(messageLogDateFormat).entryDateTime);
 
     switch (entity.recordType) {
         case 'AliveMessage':
@@ -391,13 +429,14 @@ function composePlainTextBody({
     ownerInfo,
     messageCount,
     noteCount,
-    formattedEntries
+    formattedEntries,
+    dateFormats = LEGACY_SHARED_SMS_DATE_FORMATS
 }: ComposeSharedSMSFormattedBodyParams): string {
     let body = '';
 
     body += 'Conversation summary\n';
-    body += `Started: ${conversationCreatedDate.format('dddd, MMMM DD, YYYY')} at ${conversationCreatedDate.format('hh:mm A')}\n`;
-    body += `Ended: ${conversationUpdatedDate ? conversationUpdatedDate.format('dddd, MMMM DD, YYYY') : 'On-going'} at ${conversationUpdatedDate ? conversationUpdatedDate.format('hh:mm A') : 'On-going'}\n`;
+    body += `Started: ${conversationCreatedDate.format(dateFormats.summaryDate)} at ${conversationCreatedDate.format(dateFormats.summaryTime)}\n`;
+    body += `Ended: ${conversationUpdatedDate ? conversationUpdatedDate.format(dateFormats.summaryDate) : 'On-going'} at ${conversationUpdatedDate ? conversationUpdatedDate.format(dateFormats.summaryTime) : 'On-going'}\n`;
     body += `Duration: ${conversationUpdatedDate ? `${conversationUpdatedDate.diff(conversationCreatedDate, 'days')} d ${conversationUpdatedDate.diff(conversationCreatedDate, 'hours')} h` : 'On-going'} \n`;
     body += '\n';
     body += 'Participants\n';
@@ -444,13 +483,14 @@ function composeHTMLBody({
     ownerInfo,
     messageCount,
     noteCount,
-    formattedEntries
+    formattedEntries,
+    dateFormats = LEGACY_SHARED_SMS_DATE_FORMATS
 }: ComposeSharedSMSFormattedBodyParams): string {
     let body = '';
 
     body += '<div><b>Conversation summary</b><br>';
-    body += `Started: ${conversationCreatedDate.format('dddd, MMMM DD, YYYY')} at ${conversationCreatedDate.format('hh:mm A')}<br>`;
-    body += `Ended: ${conversationUpdatedDate ? conversationUpdatedDate.format('dddd, MMMM DD, YYYY') : 'On-going'} at ${conversationUpdatedDate ? conversationUpdatedDate.format('hh:mm A') : 'On-going'}<br>`;
+    body += `Started: ${conversationCreatedDate.format(dateFormats.summaryDate)} at ${conversationCreatedDate.format(dateFormats.summaryTime)}<br>`;
+    body += `Ended: ${conversationUpdatedDate ? conversationUpdatedDate.format(dateFormats.summaryDate) : 'On-going'} at ${conversationUpdatedDate ? conversationUpdatedDate.format(dateFormats.summaryTime) : 'On-going'}<br>`;
     body += `Duration: ${conversationUpdatedDate ? `${conversationUpdatedDate.diff(conversationCreatedDate, 'days')} d ${conversationUpdatedDate.diff(conversationCreatedDate, 'hours')} h` : 'On-going'}<br>`;
     body += '</div><br>';
     body += '<div><b>Participants</b><ul>';
@@ -497,13 +537,14 @@ function composeMarkdownBody({
     ownerInfo,
     messageCount,
     noteCount,
-    formattedEntries
+    formattedEntries,
+    dateFormats = LEGACY_SHARED_SMS_DATE_FORMATS
 }: ComposeSharedSMSFormattedBodyParams): string {
     let body = '';
 
     body += '## Conversation summary\n';
-    body += `Started: ${conversationCreatedDate.format('dddd, MMMM DD, YYYY')} at ${conversationCreatedDate.format('hh:mm A')}\n`;
-    body += `Ended: ${conversationUpdatedDate ? conversationUpdatedDate.format('dddd, MMMM DD, YYYY') : 'On-going'} at ${conversationUpdatedDate ? conversationUpdatedDate.format('hh:mm A') : 'On-going'}\n`;
+    body += `Started: ${conversationCreatedDate.format(dateFormats.summaryDate)} at ${conversationCreatedDate.format(dateFormats.summaryTime)}\n`;
+    body += `Ended: ${conversationUpdatedDate ? conversationUpdatedDate.format(dateFormats.summaryDate) : 'On-going'} at ${conversationUpdatedDate ? conversationUpdatedDate.format(dateFormats.summaryTime) : 'On-going'}\n`;
     body += `Duration: ${conversationUpdatedDate ? `${conversationUpdatedDate.diff(conversationCreatedDate, 'days')} d ${conversationUpdatedDate.diff(conversationCreatedDate, 'hours')} h` : 'On-going'} \n`;
     body += '\n';
     body += '### Participants\n';

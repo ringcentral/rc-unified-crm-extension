@@ -2225,6 +2225,114 @@ describe('Bullhorn Connector', () => {
         });
     });
 
+    // ==================== Message Log Date Format ====================
+    describe('message log date format', () => {
+        const mockContact = createMockContact({ id: 101, name: 'John Doe', phoneNumber: '+14155551234' });
+        const creationTime = '2024-01-15T14:30:45.000Z';
+        const mockMessageData = createMockMessage({ creationTime });
+        const configuredSettings = { messageLogDateFormat: { value: 'DD/MM/YYYY HH:mm:ss' } };
+
+        beforeEach(() => {
+            // Mock user info query
+            nock(restUrl.slice(0, -1))
+                .get(/query\/CorporateUser/)
+                .query(true)
+                .reply(200, {
+                    data: [{ id: 123, name: 'Test User' }]
+                }, mockBullhornRateLimitHeaders);
+        });
+
+        async function createLogAndCaptureBody({ userSettings, recordingLink = null, faxDocLink = null }) {
+            let capturedBody;
+            nock(restUrl.slice(0, -1))
+                .put('/entity/Note', body => {
+                    capturedBody = body;
+                    return true;
+                })
+                .reply(200, { changedEntityId: 801 }, mockBullhornRateLimitHeaders);
+
+            await bullhorn.createMessageLog({
+                user: { ...mockUser, timezoneOffset: 0, userSettings },
+                contactInfo: mockContact,
+                authHeader,
+                message: mockMessageData,
+                additionalSubmission: { noteActions: 'SMS' },
+                recordingLink,
+                faxDocLink
+            });
+            return capturedBody;
+        }
+
+        it('should use the configured date and time formats for an SMS log', async () => {
+            const body = await createLogAndCaptureBody({ userSettings: configuredSettings });
+
+            expect(body.comments).toContain('<br><b>SMS conversation with John Doe - 15/01/2024</b><br>');
+            expect(body.comments).toContain('<b>Conversation summary</b><br>15/01/2024<br>');
+            expect(body.comments).not.toContain('Monday, January 15, 2024');
+            expect(body.comments).toContain('<li>John Doe (+14155551234) 14:30:45<br><b>Test message content</b></li>');
+        });
+
+        it.each([
+            ['Voicemail', { recordingLink: 'https://recording.example.com/voicemail.mp3' }, 'Voicemail left by John Doe - 15/01/2024'],
+            ['Fax', { faxDocLink: 'https://fax.example.com/document.pdf' }, 'Fax document sent from John Doe - 15/01/2024']
+        ])('should use the configured date format in the %s subject', async (_type, links, expectedSubject) => {
+            const body = await createLogAndCaptureBody({ userSettings: configuredSettings, ...links });
+
+            expect(body.comments).toContain(`<br><b>${expectedSubject}</b><br>`);
+        });
+
+        it.each([
+            ['no messageLogDateFormat setting', {}],
+            ['the default option', { messageLogDateFormat: { value: 'default' } }],
+            ['an unsupported value', { messageLogDateFormat: { value: 'YYYY' } }]
+        ])('should keep the legacy SMS formats with %s', async (_label, userSettings) => {
+            const body = await createLogAndCaptureBody({ userSettings });
+
+            expect(body.comments).toContain('<br><b>SMS conversation with John Doe - 24/01/15</b><br>');
+            expect(body.comments).toContain('<b>Conversation summary</b><br>Monday, January 15, 2024<br>');
+            expect(body.comments).toContain('<li>John Doe (+14155551234) 02:30 PM<br>');
+        });
+
+        it('should keep the structured dateAdded unchanged when a format is configured', async () => {
+            const body = await createLogAndCaptureBody({ userSettings: configuredSettings });
+
+            expect(body.dateAdded).toBe(creationTime);
+        });
+
+        it.each([
+            ['the configured format', configuredSettings, '14:30:45'],
+            ['the default option', { messageLogDateFormat: { value: 'default' } }, '02:30 PM']
+        ])('should format the appended updateMessageLog line with %s', async (_label, userSettings, expectedTime) => {
+            nock(restUrl.slice(0, -1))
+                .get('/entity/Note/601')
+                .query(true)
+                .reply(200, {
+                    data: {
+                        id: 601,
+                        comments: '<br>Conversation(1 messages)<br>BEGIN<br>------------<br><ul><li>John Doe 10:00 AM<br><b>First message</b></li></ul>------------<br>END<br>'
+                    }
+                }, mockBullhornRateLimitHeaders);
+            let capturedBody;
+            nock(restUrl.slice(0, -1))
+                .post('/entity/Note/601', body => {
+                    capturedBody = body;
+                    return true;
+                })
+                .reply(200, { changedEntityId: 601 }, mockBullhornRateLimitHeaders);
+
+            await bullhorn.updateMessageLog({
+                user: { ...mockUser, timezoneOffset: 0, userSettings },
+                contactInfo: mockContact,
+                existingMessageLog: createMockExistingMessageLog({ thirdPartyLogId: '601' }),
+                message: { ...mockMessageData, subject: 'Second message' },
+                authHeader
+            });
+
+            expect(capturedBody.comments).toContain(`<li>John Doe (+14155551234) ${expectedTime}<br><b>Second message</b></li></ul>------------<br>`);
+            expect(capturedBody.dateAdded).toBe(creationTime);
+        });
+    });
+
     // ==================== updateMessageLog ====================
     describe('updateMessageLog', () => {
         const mockContact = createMockContact({ id: 101, name: 'John Doe', phoneNumber: '+14155551234' });

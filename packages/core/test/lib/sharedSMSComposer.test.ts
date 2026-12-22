@@ -1399,6 +1399,118 @@ describe('sharedSMSComposer', () => {
       expect(result.body).toContain('Note Initiator left a note');
     });
   });
+
+  describe('messageLogDateFormat', () => {
+    // Acceptance scenario: message at 2024-01-15T14:30:45Z, timezoneOffset 0.
+    const conversation = {
+      creationTime: '2024-01-15T14:30:45Z',
+      // findLatestModifiedTime compares epoch milliseconds.
+      messages: [
+        { lastModifiedTime: Date.parse('2024-01-15T14:30:45Z') },
+        { lastModifiedTime: Date.parse('2024-01-15T16:05:10Z') }
+      ],
+      entities: [
+        {
+          recordType: 'AliveMessage',
+          creationTime: '2024-01-15T14:30:45Z',
+          direction: 'Inbound',
+          author: { name: 'John Customer' },
+          text: 'Hello, I need help'
+        },
+        {
+          recordType: 'AliveNote',
+          creationTime: '2024-01-15T15:00:00Z',
+          author: { name: 'Agent Smith' },
+          text: 'Customer prefers email'
+        }
+      ]
+    };
+
+    function compose(overrides = {}) {
+      return composeSharedSMSLog({
+        logFormat: LOG_DETAILS_FORMAT_TYPE.PLAIN_TEXT,
+        conversation,
+        contactName: 'John Customer',
+        timezoneOffset: '0',
+        ...overrides
+      });
+    }
+
+    test.each([
+      [LOG_DETAILS_FORMAT_TYPE.PLAIN_TEXT, 'SMS conversation with John Customer - 15/01/2024 14:30:45'],
+      [LOG_DETAILS_FORMAT_TYPE.HTML, 'SMS conversation with John Customer - 15/01/2024 14:30:45'],
+      [LOG_DETAILS_FORMAT_TYPE.MARKDOWN, '**SMS conversation with John Customer - 15/01/2024 14:30:45**']
+    ])('applies the configured format to the %s subject, summary and entries', (logFormat, subject) => {
+      const result = compose({ logFormat, includeTime: true, messageLogDateFormat: 'DD/MM/YYYY HH:mm:ss' });
+
+      expect(result.subject).toBe(subject);
+      expect(result.body).toContain('Started: 15/01/2024 at 14:30:45');
+      expect(result.body).toContain('Ended: 15/01/2024 at 16:05:10');
+      expect(result.body).toContain('said on 15/01/2024 14:30:45:');
+      expect(result.body).toContain('left a note on 15/01/2024 15:00:00:');
+      expect(result.body).not.toContain('Monday, January 15, 2024');
+      expect(result.body).not.toContain('02:30 PM');
+    });
+
+    test('splits a 12-hour format into its date and time parts', () => {
+      const result = compose({ includeTime: true, messageLogDateFormat: 'MM/DD/YYYY hh:mm:ss A' });
+
+      expect(result.subject).toBe('SMS conversation with John Customer - 01/15/2024 02:30:45 PM');
+      expect(result.body).toContain('Started: 01/15/2024 at 02:30:45 PM');
+      expect(result.body).toContain('John Customer said on 01/15/2024 02:30:45 PM:');
+    });
+
+    test.each([
+      ['undefined', undefined],
+      ['null', null],
+      ['the default sentinel', 'default'],
+      ['an unsupported value', 'YYYY'],
+      ['an empty string', '']
+    ])('keeps the legacy output for %s', (_label, messageLogDateFormat) => {
+      for (const logFormat of [
+        LOG_DETAILS_FORMAT_TYPE.PLAIN_TEXT,
+        LOG_DETAILS_FORMAT_TYPE.HTML,
+        LOG_DETAILS_FORMAT_TYPE.MARKDOWN
+      ]) {
+        const legacy = compose({ logFormat, includeTime: true });
+        const result = compose({ logFormat, includeTime: true, messageLogDateFormat });
+
+        expect(result).toEqual(legacy);
+      }
+      const legacy = compose({ includeTime: true });
+      expect(legacy.subject).toBe('SMS conversation with John Customer - 01/15/2024 02:30 PM');
+      expect(legacy.body).toContain('Started: Monday, January 15, 2024 at 02:30 PM');
+      expect(legacy.body).toContain('John Customer said on 2024-01-15 02:30 PM:');
+    });
+
+    test('keeps the user timezone offset', () => {
+      const result = compose({ timezoneOffset: '-5', includeTime: true, messageLogDateFormat: 'YYYY-MM-DD HH:mm:ss' });
+
+      expect(result.subject).toBe('SMS conversation with John Customer - 2024-01-15 09:30:45');
+      expect(result.body).toContain('Started: 2024-01-15 at 09:30:45');
+      expect(result.body).toContain('said on 2024-01-15 09:30:45:');
+    });
+
+    test('leaves the undated shared SMS subject and custom subjects unchanged', () => {
+      expect(compose({ messageLogDateFormat: 'DD/MM/YYYY HH:mm:ss' }).subject).toBe('SMS conversation with John Customer');
+      expect(compose({ includeTime: true, customSubject: 'Follow-up', messageLogDateFormat: 'DD/MM/YYYY HH:mm:ss' }).subject).toBe('Follow-up');
+    });
+
+    test('formats processed entries when processEntities is called directly', () => {
+      const entries = processEntities({
+        entities: conversation.entities,
+        timezoneOffset: '+00:00',
+        logFormat: LOG_DETAILS_FORMAT_TYPE.PLAIN_TEXT,
+        contactName: 'John Customer',
+        messageLogDateFormat: 'DD/MM/YYYY hh:mm:ss A'
+      });
+
+      expect(entries.map(entry => entry.content)).toEqual([
+        'Agent Smith left a note on 15/01/2024 03:00:00 PM:\nCustomer prefers email\n',
+        'John Customer said on 15/01/2024 02:30:45 PM:\nHello, I need help\n'
+      ]);
+    });
+  });
 });
 
 

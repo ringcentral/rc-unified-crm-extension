@@ -10,6 +10,7 @@ const { UserModel } = /** @type {any} */ (require('@app-connect/core/models/user
 const { AdminConfigModel } = /** @type {any} */ (require('@app-connect/core/models/adminConfigModel'));
 const { findMappedCrmUserIdBySubmission } = /** @type {any} */ (require('@app-connect/core/lib/userMapping'));
 const { LOG_DETAILS_FORMAT_TYPE } = /** @type {any} */ (require('@app-connect/core/lib/constants'));
+const { resolveMessageLogDateFormat } = /** @type {any} */ (require('@app-connect/core/lib/messageLogDateFormat'));
 const logger = /** @type {any} */ (require('@app-connect/core/lib/logger'));
 const { handleDatabaseError } = /** @type {any} */ (require('@app-connect/core/lib/errorHandler'));
 const { CONNECTED_SENTINEL, recordDealerConnection } = require('./dealerUsage');
@@ -1117,7 +1118,7 @@ function getMessageType({ recordingLink, faxDocLink }) {
 
 function formatSingleMessageEntry({ user, contactInfo, message }) {
     const offset = user?.timezoneOffset || 0;
-    const time = moment(message?.creationTime).utcOffset(offset).format('YYYY-MM-DD hh:mm A');
+    const time = moment(message?.creationTime).utcOffset(offset).format(resolveMessageLogDateFormat(user?.userSettings)?.dateTime ?? 'YYYY-MM-DD hh:mm A');
     const sender = message?.direction === 'Inbound'
         ? `${contactInfo?.name || 'Contact'}${contactInfo?.phoneNumber ? ` (${contactInfo.phoneNumber})` : ''}`
         : (user?.name || 'Agent');
@@ -1128,7 +1129,7 @@ function formatSingleMessageEntry({ user, contactInfo, message }) {
 function composeMessageNote({ user, contactInfo, correspondents, message, recordingLink, faxDocLink, messageCount = 1 }) {
     const offset = user?.timezoneOffset || 0;
     const messageType = getMessageType({ recordingLink, faxDocLink });
-    const dateLabel = moment(message?.creationTime).utcOffset(offset).format('dddd, MMMM DD, YYYY');
+    const dateLabel = moment(message?.creationTime).utcOffset(offset).format(resolveMessageLogDateFormat(user?.userSettings)?.date ?? 'dddd, MMMM DD, YYYY');
 
     if (messageType === 'Voicemail') {
         return [

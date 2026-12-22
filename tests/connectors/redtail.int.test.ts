@@ -5,6 +5,7 @@
  */
 
 const nock = require('nock');
+const moment = require('moment');
 const redtail = require('../../src/connectors/redtail');
 const { createMockUser, createMockContact, createMockCallLog, createMockMessage, createMockExistingCallLog, createMockExistingMessageLog } = require('../fixtures/connectorMocks');
 
@@ -1186,6 +1187,113 @@ describe('Redtail Connector', () => {
             expect(capturedBody.description).toContain('Fax document link');
             expect(capturedBody.description).toContain('https://fax.example.com/document.pdf');
             expect(capturedBody.description).toContain('RingCentral App Connect');
+        });
+    });
+
+    // ==================== Message Log Date Format ====================
+    describe('message log date format', () => {
+        const mockContact = createMockContact({ id: 101, name: 'John Doe', phoneNumber: '+14155551234' });
+        const creationTime = '2024-01-15T14:30:45.000Z';
+        const mockMessageData = createMockMessage({ creationTime });
+        // No redtailCustomTimezone: createMessageLog formats dates with a 0 offset
+        const configuredSettings = { messageLogDateFormat: { value: 'DD/MM/YYYY HH:mm:ss' } };
+
+        async function createLogAndCaptureBody({ userSettings, recordingLink = null, faxDocLink = null }) {
+            let capturedBody;
+            nock(apiUrl)
+                .post('/activities', body => {
+                    capturedBody = body;
+                    return true;
+                })
+                .reply(201, { activity: { id: 501 } });
+            nock(apiUrl)
+                .put('/activities/501')
+                .reply(200, { activity: { id: 501 } });
+
+            await redtail.createMessageLog({
+                user: { ...mockUser, timezoneOffset: 0, userSettings },
+                contactInfo: mockContact,
+                authHeader,
+                message: mockMessageData,
+                additionalSubmission: null,
+                recordingLink,
+                faxDocLink
+            });
+            return capturedBody;
+        }
+
+        it('should use the configured date and time formats for an SMS log', async () => {
+            const body = await createLogAndCaptureBody({ userSettings: configuredSettings });
+
+            expect(body.subject).toBe('SMS conversation with John Doe - 15/01/2024');
+            expect(body.description).toContain('<br><b>SMS conversation with John Doe - 15/01/2024</b><br>');
+            expect(body.description).toContain('<b>Conversation summary</b><br>15/01/2024<br>');
+            expect(body.description).not.toContain('Monday, January 15, 2024');
+            expect(body.description).toContain('<li>John Doe (+14155551234) 14:30:45<br><b>Test message content</b></li>');
+        });
+
+        it.each([
+            ['Voicemail', { recordingLink: 'https://recording.example.com/voicemail.mp3' }, 'Voicemail left by John Doe - 15/01/2024'],
+            ['Fax', { faxDocLink: 'https://fax.example.com/document.pdf' }, 'Fax document sent from John Doe - 15/01/2024']
+        ])('should use the configured date format in the %s subject', async (_type, links, expectedSubject) => {
+            const body = await createLogAndCaptureBody({ userSettings: configuredSettings, ...links });
+
+            expect(body.subject).toBe(expectedSubject);
+            expect(body.description).toContain(`<br><b>${expectedSubject}</b><br>`);
+        });
+
+        it.each([
+            ['no messageLogDateFormat setting', {}],
+            ['the default option', { messageLogDateFormat: { value: 'default' } }],
+            ['an unsupported value', { messageLogDateFormat: { value: 'YYYY' } }]
+        ])('should keep the legacy SMS formats with %s', async (_label, userSettings) => {
+            const body = await createLogAndCaptureBody({ userSettings });
+
+            expect(body.subject).toBe('SMS conversation with John Doe - 24/01/15');
+            expect(body.description).toContain('<b>Conversation summary</b><br>Monday, January 15, 2024<br>');
+            expect(body.description).toContain('<li>John Doe (+14155551234) 02:30 PM<br>');
+        });
+
+        it('should keep the structured start_date and end_date unchanged when a format is configured', async () => {
+            const body = await createLogAndCaptureBody({ userSettings: configuredSettings });
+
+            expect(body.start_date).toBe(creationTime);
+            expect(body.end_date).toBe(creationTime);
+        });
+
+        // updateMessageLog formats the appended line in the process-local timezone,
+        // so the expected time is computed with moment to stay timezone independent.
+        it.each([
+            ['the configured format', configuredSettings, 'HH:mm:ss'],
+            ['the default option', { messageLogDateFormat: { value: 'default' } }, 'hh:mm A']
+        ])('should format the appended updateMessageLog line with %s', async (_label, userSettings, expectedFormat) => {
+            nock(apiUrl)
+                .get('/activities/301')
+                .reply(200, {
+                    activity: {
+                        id: 301,
+                        description: '<br>Conversation(1 messages)<br>BEGIN<br>------------<br><ul><li>John Doe 10:00 AM<br><b>First message</b></li></ul>------------<br>END<br>'
+                    }
+                });
+            let capturedBody;
+            nock(apiUrl)
+                .patch('/activities/301', body => {
+                    capturedBody = body;
+                    return true;
+                })
+                .reply(200, { activity: { id: 301 } });
+
+            await redtail.updateMessageLog({
+                user: { ...mockUser, timezoneOffset: 0, userSettings },
+                contactInfo: mockContact,
+                existingMessageLog: createMockExistingMessageLog({ thirdPartyLogId: '301' }),
+                message: { ...mockMessageData, subject: 'Second message' },
+                authHeader
+            });
+
+            const expectedTime = moment(creationTime).format(expectedFormat);
+            expect(capturedBody.description).toContain(`<li>John Doe (+14155551234) ${expectedTime}<br><b>Second message</b></li></ul>------------<br>`);
+            expect(capturedBody.end_date).toBe(creationTime);
         });
     });
 

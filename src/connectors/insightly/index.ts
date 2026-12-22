@@ -11,6 +11,7 @@ const { UserModel } = /** @type {any} */ (require('@app-connect/core/models/user
 const { AdminConfigModel } = /** @type {any} */ (require('@app-connect/core/models/adminConfigModel'));
 const { findMappedCrmUserIdBySubmission } = /** @type {any} */ (require('@app-connect/core/lib/userMapping'));
 const { LOG_DETAILS_FORMAT_TYPE } = /** @type {any} */ (require('@app-connect/core/lib/constants'));
+const { resolveMessageLogDateFormat } = /** @type {any} */ (require('@app-connect/core/lib/messageLogDateFormat'));
 const logger = /** @type {any} */ (require('@app-connect/core/lib/logger'));
 const { handleDatabaseError } = /** @type {any} */ (require('@app-connect/core/lib/errorHandler'));
 
@@ -875,13 +876,14 @@ async function createMessageLog({ user, contactInfo, correspondents, sharedSMSLo
             }
         });;
         const userName = `${userInfoResponse.data.FIRST_NAME} ${userInfoResponse.data.LAST_NAME}`;
+        const messageLogDateFormat = resolveMessageLogDateFormat(user.userSettings);
         const messageType = recordingLink ? 'Voicemail' : (faxDocLink ? 'Fax' : 'SMS');
         switch (messageType) {
             case 'SMS':
-                title = `SMS conversation with ${contactInfo.name} - ${moment(message.creationTime).format('YY/MM/DD')}`;
+                title = `SMS conversation with ${contactInfo.name} - ${moment(message.creationTime).format(messageLogDateFormat?.date ?? 'YY/MM/DD')}`;
                 details =
                     '\nConversation summary\n' +
-                    `${moment(message.creationTime).format('dddd, MMMM DD, YYYY')}\n` +
+                    `${moment(message.creationTime).format(messageLogDateFormat?.date ?? 'dddd, MMMM DD, YYYY')}\n` +
                     'Participants\n' +
                     `    ${userName}\n` +
                     `    ${contactInfo.name}\n` +
@@ -889,18 +891,18 @@ async function createMessageLog({ user, contactInfo, correspondents, sharedSMSLo
                     '\nConversation(1 messages)\n' +
                     'BEGIN\n' +
                     '------------\n' +
-                    `${message.direction === 'Inbound' ? `${contactInfo.name} (${contactInfo.phoneNumber})` : userName} ${moment(message.creationTime).format('hh:mm A')}\n` +
+                    `${message.direction === 'Inbound' ? `${contactInfo.name} (${contactInfo.phoneNumber})` : userName} ${moment(message.creationTime).format(messageLogDateFormat?.time ?? 'hh:mm A')}\n` +
                     `${message.subject}\n\n` +
                     '------------\n' +
                     'END\n\n' +
                     '--- Created via RingCentral App Connect';
                 break;
             case 'Voicemail':
-                title = `Voicemail left by ${contactInfo.name} - ${moment(message.creationTime).format('YY/MM/DD')}`;
+                title = `Voicemail left by ${contactInfo.name} - ${moment(message.creationTime).format(messageLogDateFormat?.date ?? 'YY/MM/DD')}`;
                 details = `Voicemail recording link: ${recordingLink} \n\n--- Created via RingCentral App Connect`;
                 break;
             case 'Fax':
-                title = `Fax document sent from ${contactInfo.name} - ${moment(message.creationTime).format('YY/MM/DD')}`;
+                title = `Fax document sent from ${contactInfo.name} - ${moment(message.creationTime).format(messageLogDateFormat?.date ?? 'YY/MM/DD')}`;
                 details = `Fax document link: ${faxDocLink} \n\n--- Created via RingCentral App Connect`;
                 break;
         }
@@ -975,8 +977,9 @@ async function updateMessageLog({ user, contactInfo, sharedSMSLogContent, existi
         logBody = getLogRes.data.DETAILS;
         const originalNote = logBody.split('BEGIN\n------------\n')[1];
         const endMarker = '------------\nEND';
+        const messageLogDateFormat = resolveMessageLogDateFormat(user.userSettings);
         const newMessageLog =
-            `${message.direction === 'Inbound' ? `${contactInfo.name} (${contactInfo.phoneNumber})` : userName} ${moment(message.creationTime).format('hh:mm A')}\n` +
+            `${message.direction === 'Inbound' ? `${contactInfo.name} (${contactInfo.phoneNumber})` : userName} ${moment(message.creationTime).format(messageLogDateFormat?.time ?? 'hh:mm A')}\n` +
             `${message.subject}\n`;
         logBody = logBody.replace(endMarker, `${newMessageLog}${endMarker}`);
 

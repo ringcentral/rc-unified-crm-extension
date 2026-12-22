@@ -29,6 +29,7 @@ The `lib/` directory contains cross-cutting helpers used by routes, handlers, an
 | --- | --- |
 | `lib/callLogComposer.ts` | Builds plain text, HTML, or Markdown call-log bodies |
 | `lib/sharedSMSComposer.ts` | Builds shared-SMS conversation log content |
+| `lib/messageLogDateFormat.ts` | Resolves the user's message-log date format setting into date and time formats |
 | `lib/constants.ts` | Defines `LOG_DETAILS_FORMAT_TYPE` values |
 | `lib/util.ts` | Hashing, timezone lookup, media-reader links, plugin setting extraction, and date helpers |
 
@@ -86,6 +87,18 @@ It handles:
 - owner and assignee metadata
 - per-format output generation
 - summary counts and formatted timeline entries
+- the user's message-log date format, passed as `messageLogDateFormat`, for the dated subject, the Started and Ended lines, and entry timestamps
+
+### `lib/messageLogDateFormat.ts`
+
+Exports:
+
+- `MESSAGE_LOG_DATE_FORMAT_KEY` (`messageLogDateFormat`) and `MESSAGE_LOG_DATE_FORMAT_DEFAULT` (`default`)
+- `SUPPORTED_MESSAGE_LOG_DATE_FORMATS`, the six call-log date formats
+- `parseMessageLogDateFormat(value)` and `resolveMessageLogDateFormat(userSettings)`, which split a supported format at its first space into `{ dateTime, date, time }`
+- `formatMessageLogDate(momentValue, { userSettings, part, legacyFormat })`
+
+A missing, `default`, or unsupported value resolves to `null`, and callers keep their legacy format, so existing logs stay byte-for-byte the same. The helper never changes the timezone: callers pass a moment that already has their offset applied. Add a new option to `SUPPORTED_MESSAGE_LOG_DATE_FORMATS` before the client offers it.
 
 ### `lib/util.ts`
 

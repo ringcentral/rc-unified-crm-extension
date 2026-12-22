@@ -5,6 +5,7 @@
  */
 
 const nock = require('nock');
+const moment = require('moment');
 const netsuite = require('../../src/connectors/netsuite');
 const { createMockUser, createMockContact, createMockCallLog, createMockMessage, createMockExistingCallLog, createMockExistingMessageLog } = require('../fixtures/connectorMocks');
 
@@ -1485,6 +1486,126 @@ describe('Netsuite Connector', () => {
             expect(capturedBody.message).toContain('Fax document link');
             expect(capturedBody.message).toContain('https://fax.example.com/document.pdf');
             expect(capturedBody.message).toContain('RingCentral App Connect');
+        });
+    });
+
+    // ==================== Message Log Date Format ====================
+    describe('message log date format', () => {
+        const mockContact = createMockContact({ id: 101, name: 'John Doe', phoneNumber: '+14155551234', type: 'contact' });
+        const creationTime = '2024-01-15T14:30:45.000Z';
+        const configuredSettings = { messageLogDateFormat: { value: 'DD/MM/YYYY HH:mm:ss' } };
+        // NetSuite formats titles/messages in process-local time, so expected values are computed with moment too.
+        const configuredDate = moment(creationTime).format('DD/MM/YYYY');
+        const configuredTime = moment(creationTime).format('HH:mm:ss');
+        const legacyTime = moment(creationTime).format('hh:mm A');
+
+        function buildUser(dateFormatSettings) {
+            return {
+                ...mockUser,
+                timezoneOffset: 0,
+                userSettings: { ...mockUser.userSettings, ...dateFormatSettings }
+            };
+        }
+
+        async function createPhoneCallBody(dateFormatSettings, links = {}) {
+            let capturedBody;
+            nock(apiUrl)
+                .get('/services/rest/record/v1/contact/101')
+                .reply(200, { id: 101, company: { id: 201 } });
+            nock(apiUrl)
+                .post('/services/rest/record/v1/phonecall', body => {
+                    capturedBody = body;
+                    return true;
+                })
+                .reply(201, {}, { location: '/services/rest/record/v1/phonecall/501' });
+
+            const result = await netsuite.createMessageLog({
+                user: buildUser(dateFormatSettings),
+                contactInfo: mockContact,
+                authHeader,
+                message: createMockMessage({ creationTime }),
+                additionalSubmission: null,
+                recordingLink: null,
+                faxDocLink: null,
+                ...links
+            });
+            expect(result.logId).toBe('501');
+            return capturedBody;
+        }
+
+        it('should use the configured date and time in the SMS title and message', async () => {
+            const body = await createPhoneCallBody(configuredSettings);
+
+            expect(body.title).toBe(`SMS conversation with John Doe - ${configuredDate}`);
+            expect(body.message).toContain(`\nConversation summary\n${configuredDate}\n`);
+            expect(body.message).not.toContain(moment(creationTime).format('dddd, MMMM DD, YYYY'));
+            expect(body.message).toContain(`John Doe (+14155551234) ${configuredTime}\nTest message content\n`);
+        });
+
+        it.each([
+            ['Voicemail', { recordingLink: 'https://recording.example.com/voicemail.mp3' }, 'Voicemail left by John Doe'],
+            ['Fax', { faxDocLink: 'https://fax.example.com/document.pdf' }, 'Fax document sent from John Doe']
+        ])('should use the configured date in the %s title', async (_messageType, links, titlePrefix) => {
+            const body = await createPhoneCallBody(configuredSettings, links);
+
+            expect(body.title).toBe(`${titlePrefix} - ${configuredDate}`);
+        });
+
+        it.each([
+            ['no date format setting', {}],
+            ['the default date format', { messageLogDateFormat: { value: 'default' } }],
+            ['an unsupported date format', { messageLogDateFormat: { value: 'YYYY' } }]
+        ])('should keep the legacy SMS date formats with %s', async (_label, dateFormatSettings) => {
+            const body = await createPhoneCallBody(dateFormatSettings);
+
+            expect(body.title).toBe(`SMS conversation with John Doe - ${moment(creationTime).format('YY/MM/DD')}`);
+            expect(body.message).toContain(`\nConversation summary\n${moment(creationTime).format('dddd, MMMM DD, YYYY')}\n`);
+            expect(body.message).toContain(`John Doe (+14155551234) ${legacyTime}\nTest message content\n`);
+        });
+
+        it('should keep the structured phone call fields unchanged when a date format is configured', async () => {
+            const body = await createPhoneCallBody(configuredSettings);
+
+            // The phone call record carries no date fields; only title/message text is reformatted.
+            expect(body).toEqual({
+                title: expect.any(String),
+                message: expect.any(String),
+                phone: '+14155551234',
+                status: 'COMPLETE',
+                contact: { id: 101 },
+                company: { id: 201 }
+            });
+        });
+
+        it.each([
+            ['configured', configuredSettings, configuredTime],
+            ['legacy', { messageLogDateFormat: { value: 'default' } }, legacyTime]
+        ])('should append the new SMS line with the %s time format on update', async (_label, dateFormatSettings, expectedTime) => {
+            let capturedBody;
+            nock(apiUrl)
+                .get('/services/rest/record/v1/phonecall/301')
+                .reply(200, {
+                    id: 301,
+                    message: '\nConversation(1 messages)\nBEGIN\n------------\nFirst message\n------------\nEND\n'
+                });
+            nock(apiUrl)
+                .patch('/services/rest/record/v1/phoneCall/301', body => {
+                    capturedBody = body;
+                    return true;
+                })
+                .reply(200, {});
+
+            const result = await netsuite.updateMessageLog({
+                user: buildUser(dateFormatSettings),
+                contactInfo: mockContact,
+                existingMessageLog: createMockExistingMessageLog({ thirdPartyLogId: '301' }),
+                message: createMockMessage({ creationTime, subject: 'Second message' }),
+                authHeader
+            });
+
+            expect(result.returnMessage.messageType).toBe('success');
+            expect(capturedBody.message).toContain(`John Doe (+14155551234) ${expectedTime}\nSecond message\n\n------------\nEND`);
+            expect(capturedBody.message).toContain('Conversation(2 messages)');
         });
     });
 
