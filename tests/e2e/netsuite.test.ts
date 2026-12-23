@@ -125,6 +125,20 @@ describe('NetSuite App-level E2E', () => {
     nock.cleanAll();
   });
 
+  test('does not return a placeholder contact when the logger submits an extension directly', async () => {
+    const response = await client.post('/contact', {
+      phoneNumber: extensionNumber,
+      newContactName: `Internal Caller ${extensionNumber}`,
+      newContactType: 'contact',
+    }, { params: { jwtToken } });
+
+    expect(response.data).toMatchObject({
+      successful: false,
+      returnMessage: { messageType: 'warning', message: expect.stringContaining('seven digits') },
+    });
+    expect(response.data.contact).toBeUndefined();
+  });
+
   test('creates a placeholder company when NetSuite defaults customers to Individual', async () => {
     const companyId = '6201';
     const contactId = '6101';

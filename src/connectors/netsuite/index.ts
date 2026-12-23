@@ -346,8 +346,13 @@ async function handleDispositionNote({
     }
 }
 
+// NetSuite requires seven digits. Formatting can make an extension look longer.
+function hasMinimumPhoneDigits(phoneNumber: string) {
+    return String(phoneNumber ?? '').replace(/\D/g, '').length >= 7;
+}
+
 async function findContact({ user, authHeader, phoneNumber, overridingFormat, isExtension }) {
-    if (isExtension === 'true') {
+    if (isExtension === 'true' || isExtension === true || !hasMinimumPhoneDigits(phoneNumber)) {
         return {
             successful: false,
             matchedContactInfo: []
@@ -1292,6 +1297,16 @@ async function updateMessageLog({ user, contactInfo, sharedSMSLogContent, existi
 }
 
 async function createContact({ user, authHeader, phoneNumber, newContactName, newContactType }) {
+    // Server-side logging can request a placeholder even after an empty lookup.
+    if (!hasMinimumPhoneDigits(phoneNumber)) {
+        return {
+            returnMessage: {
+                messageType: 'warning',
+                message: 'NetSuite requires a phone number with at least seven digits.',
+                ttl: 5000
+            }
+        };
+    }
     try {
         const nameParts = splitName(newContactName);
         let contactId = 0;

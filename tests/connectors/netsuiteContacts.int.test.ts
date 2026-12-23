@@ -26,6 +26,44 @@ describe('NetSuite contact creation branches', () => {
         jest.restoreAllMocks();
     });
 
+    test.each(['106', '123456', '+123456', '123-456'])(
+        'does not offer placeholder creation for an unflagged extension %s',
+        async phoneNumber => {
+            const result = await netsuite.findContact({
+                user, authHeader, phoneNumber, overridingFormat: '', isExtension: 'false'
+            });
+
+            expect(result).toMatchObject({ successful: false, matchedContactInfo: [] });
+            expect(axios.post).not.toHaveBeenCalled();
+        }
+    );
+
+    test.each(['contact', 'custjob', 'vendor', 'lead', 'prospect'])(
+        'skips %s creation for a short number before any NetSuite request',
+        async newContactType => {
+            const result = await netsuite.createContact({
+                user, authHeader, phoneNumber: '+123456', newContactName: 'Internal Caller', newContactType
+            });
+
+            expect(result.contactInfo).toBeUndefined();
+            expect(result.returnMessage.messageType).toBe('warning');
+            expect(axios.post).not.toHaveBeenCalled();
+        }
+    );
+
+    test('accepts a seven-digit customer number and preserves its formatting', async () => {
+        axios.post.mockResolvedValueOnce({
+            headers: { location: 'https://example.com/services/rest/record/v1/customer/9101' }
+        });
+
+        const result = await netsuite.createContact({
+            user, authHeader, phoneNumber: '555-0100', newContactName: 'Taylor Morgan', newContactType: 'custjob'
+        });
+
+        expect(result.contactInfo.id).toBe('9101');
+        expect(axios.post.mock.calls[0][1].phone).toBe('555-0100');
+    });
+
     test('creates a placeholder company before creating a contact when no placeholder exists', async () => {
         axios.post
             .mockResolvedValueOnce({
