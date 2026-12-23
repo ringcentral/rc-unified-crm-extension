@@ -188,7 +188,7 @@ describe('Pipedrive message logging App-level E2E', () => {
     expect(updatedActivityBody.note).toContain('Conversation(2 messages)');
     expect(updatedActivityBody.note).toContain(messages.inbound.subject);
     expect(updatedActivityBody.note).toContain(messages.outbound.subject);
-    expect(updatedActivityBody.note).toContain(`${user.agentName} 03:05 AM`);
+    expect(updatedActivityBody.note).toContain(`${user.agentName} 03:05:00 AM`);
     expect(updateUserInfoScope.isDone()).toBe(true);
     expect(getActivityScope.isDone()).toBe(true);
     expect(updateActivityScope.isDone()).toBe(true);

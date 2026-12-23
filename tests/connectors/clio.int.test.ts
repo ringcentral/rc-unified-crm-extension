@@ -1915,12 +1915,12 @@ describe('Clio Connector', () => {
             ['no messageLogDateFormat setting', {}],
             ['the default option', { messageLogDateFormat: { value: 'default' } }],
             ['an unsupported value', { messageLogDateFormat: { value: 'YYYY' } }]
-        ])('should keep the legacy SMS formats with %s', async (_label, userSettings) => {
+        ])('should use the default SMS date format with %s', async (_label, userSettings) => {
             const { communication } = await createLogAndCapture({ userSettings });
 
-            expect(communication.subject).toBe('SMS conversation with John Doe - 01/15/2024');
-            expect(communication.body).toContain('\nConversation summary\nMonday, January 15, 2024\n');
-            expect(communication.body).toContain('John Doe (+14155551234) 02:30 PM\n');
+            expect(communication.subject).toBe('SMS conversation with John Doe - 2024-01-15');
+            expect(communication.body).toContain('\nConversation summary\n2024-01-15\n');
+            expect(communication.body).toContain('John Doe (+14155551234) 02:30:45 PM\n');
         });
 
         it('should keep the structured received_at unchanged when a format is configured', async () => {
@@ -1931,7 +1931,7 @@ describe('Clio Connector', () => {
 
         it.each([
             ['the configured format', configuredSettings, 'sent on 15/01/2024 at 14:30:45'],
-            ['no messageLogDateFormat setting', {}, 'sent on 01/15/2024 at 14:30:45']
+            ['no messageLogDateFormat setting', {}, 'sent on 2024-01-15 at 02:30:45 PM']
         ])('should format the SMS time entry note with %s when creating a log', async (_label, settings, expectedSentOn) => {
             const { timeEntry } = await createLogAndCapture({
                 userSettings: { ...settings, smsTimeTrackingEnabled: { value: true } },
@@ -1944,7 +1944,7 @@ describe('Clio Connector', () => {
 
         it.each([
             ['the configured format', configuredSettings, '14:30:45'],
-            ['the default option', { messageLogDateFormat: { value: 'default' } }, '02:30 PM']
+            ['the default option', { messageLogDateFormat: { value: 'default' } }, '02:30:45 PM']
         ])('should format the appended updateMessageLog line with %s', async (_label, userSettings, expectedTime) => {
             const { communication } = await updateLogAndCapture({
                 userSettings,
@@ -1957,7 +1957,7 @@ describe('Clio Connector', () => {
 
         it.each([
             ['the configured format', configuredSettings, 'sent on 15/01/2024 at 14:30:45'],
-            ['no messageLogDateFormat setting', {}, 'sent on 01/15/2024 at 14:30:45']
+            ['no messageLogDateFormat setting', {}, 'sent on 2024-01-15 at 02:30:45 PM']
         ])('should format the SMS time entry note with %s when updating a log', async (_label, settings, expectedSentOn) => {
             const { timeEntry } = await updateLogAndCapture({
                 userSettings: { ...settings, smsTimeTrackingEnabled: { value: true } },

@@ -93,12 +93,12 @@ It handles:
 
 Exports:
 
-- `MESSAGE_LOG_DATE_FORMAT_KEY` (`messageLogDateFormat`) and `MESSAGE_LOG_DATE_FORMAT_DEFAULT` (`default`)
+- `MESSAGE_LOG_DATE_FORMAT_KEY` (`messageLogDateFormat`) and `MESSAGE_LOG_DATE_FORMAT_DEFAULT` (`default`, the value stored by earlier clients)
 - `SUPPORTED_MESSAGE_LOG_DATE_FORMATS`, the six call-log date formats
 - `parseMessageLogDateFormat(value)` and `resolveMessageLogDateFormat(userSettings)`, which split a supported format at its first space into `{ dateTime, date, time }`
-- `formatMessageLogDate(momentValue, { userSettings, part, legacyFormat })`
+- `formatMessageLogDate(momentValue, { userSettings, part })`
 
-A missing, `default`, or unsupported value resolves to `null`, and callers keep their legacy format, so existing logs stay byte-for-byte the same. The helper never changes the timezone: callers pass a moment that already has their offset applied. Add a new option to `SUPPORTED_MESSAGE_LOG_DATE_FORMATS` before the client offers it.
+A missing, `default`, or unsupported value resolves to `YYYY-MM-DD hh:mm:ss A`, the same default as the call-log setting. `legacyFormat` is still accepted but ignored. The helper never changes the timezone: callers pass a moment that already has their offset applied. Add a new option to `SUPPORTED_MESSAGE_LOG_DATE_FORMATS` before the client offers it.
 
 ### `lib/util.ts`
 

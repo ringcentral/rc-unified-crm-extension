@@ -23,6 +23,8 @@ describe('messageLogDateFormat', () => {
     expect(Object.isFrozen(SUPPORTED_MESSAGE_LOG_DATE_FORMATS)).toBe(true);
   });
 
+  const defaultFormat = { dateTime: 'YYYY-MM-DD hh:mm:ss A', date: 'YYYY-MM-DD', time: 'hh:mm:ss A' };
+
   describe('resolveMessageLogDateFormat', () => {
     test.each([
       ['YYYY-MM-DD hh:mm:ss A', 'YYYY-MM-DD', 'hh:mm:ss A'],
@@ -51,12 +53,12 @@ describe('messageLogDateFormat', () => {
       ['a null value', { messageLogDateFormat: { value: null } }],
       ['a numeric value', { messageLogDateFormat: { value: 20240115 } }],
       ['an object value', { messageLogDateFormat: { value: { format: 'YYYY-MM-DD HH:mm:ss' } } }]
-    ])('returns null for %s', (_label, userSettings) => {
-      expect(resolveMessageLogDateFormat(userSettings)).toBeNull();
+    ])('returns the default format for %s', (_label, userSettings) => {
+      expect(resolveMessageLogDateFormat(userSettings)).toEqual(defaultFormat);
     });
 
     test('ignores the call-log date format setting', () => {
-      expect(resolveMessageLogDateFormat({ logDateFormat: { value: 'DD/MM/YYYY HH:mm:ss' } })).toBeNull();
+      expect(resolveMessageLogDateFormat({ logDateFormat: { value: 'DD/MM/YYYY HH:mm:ss' } })).toEqual(defaultFormat);
     });
 
     test('reads the admin-merged value the same way as a user value', () => {
@@ -73,8 +75,8 @@ describe('messageLogDateFormat', () => {
         date: 'DD/MM/YYYY',
         time: 'HH:mm:ss'
       });
-      expect(parseMessageLogDateFormat('default')).toBeNull();
-      expect(parseMessageLogDateFormat(undefined)).toBeNull();
+      expect(parseMessageLogDateFormat('default')).toEqual(defaultFormat);
+      expect(parseMessageLogDateFormat(undefined)).toEqual(defaultFormat);
     });
   });
 
@@ -94,9 +96,9 @@ describe('messageLogDateFormat', () => {
       ['no setting', {}],
       ['the default sentinel', { messageLogDateFormat: { value: 'default' } }],
       ['an unsupported value', { messageLogDateFormat: { value: 'YYYY' } }]
-    ])('falls back to the legacy format for %s', (_label, userSettings) => {
-      expect(formatMessageLogDate(messageTime, { userSettings, part: 'date', legacyFormat: 'YY/MM/DD' })).toBe('24/01/15');
-      expect(formatMessageLogDate(messageTime, { userSettings, part: 'time', legacyFormat: 'hh:mm A' })).toBe('02:30 PM');
+    ])('uses the default format and ignores legacyFormat for %s', (_label, userSettings) => {
+      expect(formatMessageLogDate(messageTime, { userSettings, part: 'date', legacyFormat: 'YY/MM/DD' })).toBe('2024-01-15');
+      expect(formatMessageLogDate(messageTime, { userSettings, part: 'time' })).toBe('02:30:45 PM');
     });
 
     test('keeps the timezone offset the caller applied', () => {

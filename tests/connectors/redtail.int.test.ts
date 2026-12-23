@@ -1246,12 +1246,12 @@ describe('Redtail Connector', () => {
             ['no messageLogDateFormat setting', {}],
             ['the default option', { messageLogDateFormat: { value: 'default' } }],
             ['an unsupported value', { messageLogDateFormat: { value: 'YYYY' } }]
-        ])('should keep the legacy SMS formats with %s', async (_label, userSettings) => {
+        ])('should use the default SMS date format with %s', async (_label, userSettings) => {
             const body = await createLogAndCaptureBody({ userSettings });
 
-            expect(body.subject).toBe('SMS conversation with John Doe - 24/01/15');
-            expect(body.description).toContain('<b>Conversation summary</b><br>Monday, January 15, 2024<br>');
-            expect(body.description).toContain('<li>John Doe (+14155551234) 02:30 PM<br>');
+            expect(body.subject).toBe('SMS conversation with John Doe - 2024-01-15');
+            expect(body.description).toContain('<b>Conversation summary</b><br>2024-01-15<br>');
+            expect(body.description).toContain('<li>John Doe (+14155551234) 02:30:45 PM<br>');
         });
 
         it('should keep the structured start_date and end_date unchanged when a format is configured', async () => {
@@ -1265,7 +1265,7 @@ describe('Redtail Connector', () => {
         // so the expected time is computed with moment to stay timezone independent.
         it.each([
             ['the configured format', configuredSettings, 'HH:mm:ss'],
-            ['the default option', { messageLogDateFormat: { value: 'default' } }, 'hh:mm A']
+            ['the default option', { messageLogDateFormat: { value: 'default' } }, 'hh:mm:ss A']
         ])('should format the appended updateMessageLog line with %s', async (_label, userSettings, expectedFormat) => {
             nock(apiUrl)
                 .get('/activities/301')

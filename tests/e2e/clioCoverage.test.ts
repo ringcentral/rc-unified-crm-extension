@@ -363,7 +363,7 @@ describe('Clio expanded App-level E2E', () => {
       },
     });
     expect(createdBody.data).toMatchObject({
-      subject: `SMS conversation with ${message.contact.name} - 07/14/2026`,
+      subject: `SMS conversation with ${message.contact.name} - 2026-07-14`,
       type: 'PhoneCommunication',
       received_at: message.inbound.creationTime,
       senders: [{ id: message.contact.id, type: 'Contact' }],

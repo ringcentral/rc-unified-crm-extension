@@ -1118,7 +1118,7 @@ function getMessageType({ recordingLink, faxDocLink }) {
 
 function formatSingleMessageEntry({ user, contactInfo, message }) {
     const offset = user?.timezoneOffset || 0;
-    const time = moment(message?.creationTime).utcOffset(offset).format(resolveMessageLogDateFormat(user?.userSettings)?.dateTime ?? 'YYYY-MM-DD hh:mm A');
+    const time = moment(message?.creationTime).utcOffset(offset).format(resolveMessageLogDateFormat(user?.userSettings).dateTime);
     const sender = message?.direction === 'Inbound'
         ? `${contactInfo?.name || 'Contact'}${contactInfo?.phoneNumber ? ` (${contactInfo.phoneNumber})` : ''}`
         : (user?.name || 'Agent');
@@ -1129,7 +1129,7 @@ function formatSingleMessageEntry({ user, contactInfo, message }) {
 function composeMessageNote({ user, contactInfo, correspondents, message, recordingLink, faxDocLink, messageCount = 1 }) {
     const offset = user?.timezoneOffset || 0;
     const messageType = getMessageType({ recordingLink, faxDocLink });
-    const dateLabel = moment(message?.creationTime).utcOffset(offset).format(resolveMessageLogDateFormat(user?.userSettings)?.date ?? 'dddd, MMMM DD, YYYY');
+    const dateLabel = moment(message?.creationTime).utcOffset(offset).format(resolveMessageLogDateFormat(user?.userSettings).date);
 
     if (messageType === 'Voicemail') {
         return [

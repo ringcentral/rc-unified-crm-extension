@@ -1031,7 +1031,8 @@ describe('Google Sheets Connector', () => {
         // Google Sheets formats in process-local time, so expected values are computed with moment too.
         const configuredDate = moment(creationTime).format('DD/MM/YYYY');
         const configuredTime = moment(creationTime).format('HH:mm:ss');
-        const legacyTime = moment(creationTime).format('hh:mm A');
+        const defaultDate = moment(creationTime).format('YYYY-MM-DD');
+        const defaultTime = moment(creationTime).format('hh:mm:ss A');
 
         function buildUser(dateFormatSettings) {
             return {
@@ -1098,12 +1099,12 @@ describe('Google Sheets Connector', () => {
             ['no date format setting', {}],
             ['the default date format', { messageLogDateFormat: { value: 'default' } }],
             ['an unsupported date format', { messageLogDateFormat: { value: 'YYYY' } }]
-        ])('should keep the legacy SMS date formats with %s', async (_label, dateFormatSettings) => {
+        ])('should use the default SMS date format with %s', async (_label, dateFormatSettings) => {
             const row = await createLogRow(dateFormatSettings);
 
-            expect(row['Subject']).toBe(`SMS conversation with John Doe - ${moment(creationTime).format('YY/MM/DD')}`);
-            expect(row['Message']).toContain(`\nConversation summary\n${moment(creationTime).format('dddd, MMMM DD, YYYY')}\n`);
-            expect(row['Message']).toContain(`John Doe (+14155551234) ${legacyTime}\nTest message content\n`);
+            expect(row['Subject']).toBe(`SMS conversation with John Doe - ${defaultDate}`);
+            expect(row['Message']).toContain(`\nConversation summary\n${defaultDate}\n`);
+            expect(row['Message']).toContain(`John Doe (+14155551234) ${defaultTime}\nTest message content\n`);
         });
 
         it('should keep the Message Time column in its fixed format when a date format is configured', async () => {
@@ -1114,7 +1115,7 @@ describe('Google Sheets Connector', () => {
 
         it.each([
             ['configured', configuredSettings, configuredTime],
-            ['legacy', { messageLogDateFormat: { value: 'default' } }, legacyTime]
+            ['default', { messageLogDateFormat: { value: 'default' } }, defaultTime]
         ])('should append the new SMS line with the %s time format on update', async (_label, dateFormatSettings, expectedTime) => {
             let capturedBody;
             const existingBody = '\nConversation summary\nMonday, January 15, 2024\nParticipants\n    Test User\n    John Doe\n\nConversation(1 messages)\nBEGIN\n------------\nJohn Doe (+14155551234) 10:00 AM\nFirst message\n\n------------\nEND\n\n--- Created via RingCentral App Connect';

@@ -636,16 +636,16 @@ describe('VinSolutions Connector', () => {
             ['no date format setting', {}],
             ['the default date format', { messageLogDateFormat: { value: 'default' } }],
             ['an unsupported date format', { messageLogDateFormat: { value: 'YYYY' } }]
-        ])('should keep the legacy SMS date formats with %s', async (_label, dateFormatSettings) => {
+        ])('should use the default SMS date format with %s', async (_label, dateFormatSettings) => {
             const notes = await createLeadNotes(dateFormatSettings);
 
-            expect(notes.split('\n')[0]).toBe('SMS conversation with Jane Buyer - Monday, January 15, 2024');
-            expect(notes).toContain('[2024-01-15 02:30 PM] Jane Buyer (+15551234567): Hello there');
+            expect(notes.split('\n')[0]).toBe('SMS conversation with Jane Buyer - 2024-01-15');
+            expect(notes).toContain('[2024-01-15 02:30:45 PM] Jane Buyer (+15551234567): Hello there');
         });
 
         it.each([
             ['configured', configuredSettings, '[15/01/2024 14:30:45]'],
-            ['legacy', { messageLogDateFormat: { value: 'default' } }, '[2024-01-15 02:30 PM]']
+            ['default', { messageLogDateFormat: { value: 'default' } }, '[2024-01-15 02:30:45 PM]']
         ])('should append the new SMS entry with the %s date time format on update', async (_label, dateFormatSettings, expectedStamp) => {
             let capturedNotes;
             nock(apiBase)

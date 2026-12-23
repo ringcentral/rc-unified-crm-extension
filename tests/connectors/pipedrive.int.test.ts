@@ -1216,12 +1216,12 @@ describe('Pipedrive Connector', () => {
             ['no messageLogDateFormat setting', {}],
             ['the default option', { messageLogDateFormat: { value: 'default' } }],
             ['an unsupported value', { messageLogDateFormat: { value: 'YYYY' } }]
-        ])('should keep the legacy SMS formats with %s', async (_label, userSettings) => {
+        ])('should use the default SMS date format with %s', async (_label, userSettings) => {
             const body = await createLogAndCaptureBody({ userSettings });
 
-            expect(body.subject).toBe('SMS conversation with John Doe - 24/01/15');
-            expect(body.note).toContain('<b>Conversation summary</b><br>Monday, January 15, 2024<br>');
-            expect(body.note).toContain('<li>John Doe (+14155551234) 02:30 PM<br>');
+            expect(body.subject).toBe('SMS conversation with John Doe - 2024-01-15');
+            expect(body.note).toContain('<b>Conversation summary</b><br>2024-01-15<br>');
+            expect(body.note).toContain('<li>John Doe (+14155551234) 02:30:45 PM<br>');
         });
 
         it('should keep the structured due_date and due_time unchanged when a format is configured', async () => {
@@ -1233,7 +1233,7 @@ describe('Pipedrive Connector', () => {
 
         it.each([
             ['the configured format', configuredSettings, '14:30:45'],
-            ['the default option', { messageLogDateFormat: { value: 'default' } }, '02:30 PM']
+            ['the default option', { messageLogDateFormat: { value: 'default' } }, '02:30:45 PM']
         ])('should format the appended updateMessageLog line with %s', async (_label, userSettings, expectedTime) => {
             nock('https://api.pipedrive.com')
                 .get('/v1/users/me')

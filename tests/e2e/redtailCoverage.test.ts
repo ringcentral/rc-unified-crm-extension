@@ -323,7 +323,7 @@ describe('Redtail connector App-level E2E coverage', () => {
       },
     });
     expect(createdActivityBody).toMatchObject({
-      subject: `SMS conversation with ${messageContact.name} - 26/07/14`,
+      subject: `SMS conversation with ${messageContact.name} - 2026-07-14`,
       start_date: messages.inbound.creationTime,
       end_date: messages.inbound.creationTime,
       activity_code_id: 3,

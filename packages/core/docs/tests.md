@@ -43,7 +43,7 @@ This page maps the non-MCP test suite under `packages/core/test`.
 | `test/lib/debugTracer.test.ts` | Debug trace capture and serialization |
 | `test/lib/jwt.test.ts` | JWT sign and verify helpers |
 | `test/lib/logger.test.ts` | Logger behavior |
-| `test/lib/messageLogDateFormat.test.ts` | Message-log date format resolution and fallback |
+| `test/lib/messageLogDateFormat.test.ts` | Message-log date format resolution and default |
 | `test/lib/oauth.test.ts` | OAuth client and token-refresh behavior |
 | `test/lib/ringcentral.test.ts` | RingCentral API wrapper helpers |
 | `test/lib/sharedSMSComposer.test.ts` | Shared-SMS formatting |

@@ -329,7 +329,7 @@ describe('NetSuite expanded App-level E2E', () => {
       },
     });
     expect(createdBody).toMatchObject({
-      title: `SMS conversation with ${message.contact.name} - 26/07/14`,
+      title: `SMS conversation with ${message.contact.name} - 2026-07-14`,
       phone: message.contact.phoneNumber,
       status: 'COMPLETE',
       company: { id: message.contact.id },

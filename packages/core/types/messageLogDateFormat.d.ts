@@ -1,6 +1,6 @@
 import type { UserSettings } from './common';
 
-/** Sentinel the client stores when the user keeps each connector's existing message-log formats. */
+/** Sentinel stored by earlier clients. It resolves to `YYYY-MM-DD hh:mm:ss A`. */
 export type MessageLogDateFormatDefault = 'default';
 
 /** The same moment.js formats offered by the call-log `logDateFormat` setting. */
@@ -28,6 +28,6 @@ export interface FormatMessageLogDateOptions {
   /** The user's settings. The helper reads `userSettings.messageLogDateFormat.value`. */
   userSettings?: UserSettings | null;
   part: MessageLogDateFormatPart;
-  /** The connector's existing format, used when the setting is missing, `default` or unsupported. */
-  legacyFormat: string;
+  /** @deprecated Accepted for compatibility and ignored: the setting always resolves to a format. */
+  legacyFormat?: string;
 }

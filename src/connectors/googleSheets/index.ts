@@ -990,10 +990,10 @@ async function createMessageLog({ user, contactInfo, correspondents, sharedSMSLo
         else {
             switch (messageType) {
                 case 'SMS':
-                    title = `SMS conversation with ${contactInfo.name} - ${moment(message.creationTime).format(messageLogDateFormat?.date ?? 'YY/MM/DD')}`;
+                    title = `SMS conversation with ${contactInfo.name} - ${moment(message.creationTime).format(messageLogDateFormat.date)}`;
                     logBody =
                         '\nConversation summary\n' +
-                        `${moment(message.creationTime).format(messageLogDateFormat?.date ?? 'dddd, MMMM DD, YYYY')}\n` +
+                        `${moment(message.creationTime).format(messageLogDateFormat.date)}\n` +
                         'Participants\n' +
                         `    ${userName}\n` +
                         `    ${contactInfo.name}\n` +
@@ -1001,7 +1001,7 @@ async function createMessageLog({ user, contactInfo, correspondents, sharedSMSLo
                         '\nConversation(1 messages)\n' +
                         'BEGIN\n' +
                         '------------\n' +
-                        `${message.direction === 'Inbound' ? `${contactInfo.name} (${contactInfo?.phoneNumber})` : userName} ${moment(message.creationTime).format(messageLogDateFormat?.time ?? 'hh:mm A')}\n` +
+                        `${message.direction === 'Inbound' ? `${contactInfo.name} (${contactInfo?.phoneNumber})` : userName} ${moment(message.creationTime).format(messageLogDateFormat.time)}\n` +
                         `${message.subject}\n\n` +
                         '------------\n' +
                         'END\n\n' +
@@ -1009,11 +1009,11 @@ async function createMessageLog({ user, contactInfo, correspondents, sharedSMSLo
                     break;
                 case 'Voicemail':
                     const decodedRecordingLink = decodeURIComponent(recordingLink);
-                    title = `Voicemail left by ${contactInfo.name} - ${moment(message.creationTime).format(messageLogDateFormat?.date ?? 'YY/MM/DD')}`;
+                    title = `Voicemail left by ${contactInfo.name} - ${moment(message.creationTime).format(messageLogDateFormat.date)}`;
                     logBody = `Voicemail recording link: ${decodedRecordingLink} \n\n--- Created via RingCentral App Connect`;
                     break;
                 case 'Fax':
-                    title = `Fax document sent from ${contactInfo.name} - ${moment(message.creationTime).format(messageLogDateFormat?.date ?? 'YY/MM/DD')}`;
+                    title = `Fax document sent from ${contactInfo.name} - ${moment(message.creationTime).format(messageLogDateFormat.date)}`;
                     logBody = `Fax document link: ${faxDocLink} \n\n--- Created via RingCentral App Connect`;
                     break;
             }
@@ -1177,7 +1177,7 @@ async function updateMessageLog({ user, contactInfo, sharedSMSLogContent, existi
                 const endMarker = '------------\nEND';
                 const messageLogDateFormat = resolveMessageLogDateFormat(user.userSettings);
                 const newMessageLog =
-                    `${message.direction === 'Inbound' ? `${contactInfo.name} (${contactInfo?.phoneNumber})` : userName} ${moment(message.creationTime).format(messageLogDateFormat?.time ?? 'hh:mm A')}\n` +
+                    `${message.direction === 'Inbound' ? `${contactInfo.name} (${contactInfo?.phoneNumber})` : userName} ${moment(message.creationTime).format(messageLogDateFormat.time)}\n` +
                     `${message.subject}\n\n`;
                 // Add new message at the end (before the END marker)
                 logBody = logBody.replace(endMarker, `${newMessageLog}${endMarker}`);

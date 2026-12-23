@@ -221,14 +221,14 @@ const outboundMessage = {
 
 const createdMessageBody =
   '\nConversation summary\n' +
-  'Tuesday, July 14, 2026\n' +
+  '2026-07-14\n' +
   'Participants\n' +
   `    ${user.agentName}\n` +
   `    ${messageContact.name}\n` +
   '\nConversation(1 messages)\n' +
   'BEGIN\n' +
   '------------\n' +
-  `${messageContact.name} (${messageContact.phoneNumber}) 03:00 AM\n` +
+  `${messageContact.name} (${messageContact.phoneNumber}) 03:00:00 AM\n` +
   `${inboundMessage.subject}\n\n` +
   '------------\n' +
   'END\n\n' +
@@ -236,16 +236,16 @@ const createdMessageBody =
 
 const updatedMessageBody =
   '\nConversation summary\n' +
-  'Tuesday, July 14, 2026\n' +
+  '2026-07-14\n' +
   'Participants\n' +
   `    ${user.agentName}\n` +
   `    ${messageContact.name}\n` +
   '\nConversation(2 messages)\n' +
   'BEGIN\n' +
   '------------\n' +
-  `${messageContact.name} (${messageContact.phoneNumber}) 03:00 AM\n` +
+  `${messageContact.name} (${messageContact.phoneNumber}) 03:00:00 AM\n` +
   `${inboundMessage.subject}\n\n` +
-  `${user.agentName} 03:05 AM\n` +
+  `${user.agentName} 03:05:00 AM\n` +
   `${outboundMessage.subject}\n\n` +
   '------------\n' +
   'END\n\n' +
@@ -254,7 +254,7 @@ const updatedMessageBody =
 const expectedCreatedMessageRow = [
   2,
   spreadsheetId,
-  'SMS conversation with Maya Patel - 26/07/14',
+  'SMS conversation with Maya Patel - 2026-07-14',
   messageContact.name,
   createdMessageBody,
   messageContact.phoneNumber,

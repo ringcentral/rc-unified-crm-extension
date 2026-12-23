@@ -1335,7 +1335,8 @@ describe('Insightly Connector', () => {
         // Insightly formats titles/details in process-local time, so expected values are computed with moment too.
         const configuredDate = moment(creationTime).format('DD/MM/YYYY');
         const configuredTime = moment(creationTime).format('HH:mm:ss');
-        const legacyTime = moment(creationTime).format('hh:mm A');
+        const defaultDate = moment(creationTime).format('YYYY-MM-DD');
+        const defaultTime = moment(creationTime).format('hh:mm:ss A');
 
         function buildUser(dateFormatSettings) {
             return {
@@ -1400,12 +1401,12 @@ describe('Insightly Connector', () => {
             ['no date format setting', {}],
             ['the default date format', { messageLogDateFormat: { value: 'default' } }],
             ['an unsupported date format', { messageLogDateFormat: { value: 'YYYY' } }]
-        ])('should keep the legacy SMS date formats with %s', async (_label, dateFormatSettings) => {
+        ])('should use the default SMS date format with %s', async (_label, dateFormatSettings) => {
             const body = await createEventBody(dateFormatSettings);
 
-            expect(body.TITLE).toBe(`SMS conversation with John Doe - ${moment(creationTime).format('YY/MM/DD')}`);
-            expect(body.DETAILS).toContain(`\nConversation summary\n${moment(creationTime).format('dddd, MMMM DD, YYYY')}\n`);
-            expect(body.DETAILS).toContain(`John Doe (+14155551234) ${legacyTime}\nTest message content\n`);
+            expect(body.TITLE).toBe(`SMS conversation with John Doe - ${defaultDate}`);
+            expect(body.DETAILS).toContain(`\nConversation summary\n${defaultDate}\n`);
+            expect(body.DETAILS).toContain(`John Doe (+14155551234) ${defaultTime}\nTest message content\n`);
         });
 
         it('should keep START_DATE_UTC and END_DATE_UTC unchanged when a date format is configured', async () => {
@@ -1417,7 +1418,7 @@ describe('Insightly Connector', () => {
 
         it.each([
             ['configured', configuredSettings, configuredTime],
-            ['legacy', { messageLogDateFormat: { value: 'default' } }, legacyTime]
+            ['default', { messageLogDateFormat: { value: 'default' } }, defaultTime]
         ])('should append the new SMS line with the %s time format on update', async (_label, dateFormatSettings, expectedTime) => {
             let capturedBody;
             nock(apiUrl)

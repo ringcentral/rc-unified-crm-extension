@@ -122,7 +122,7 @@ const pipedriveMessageLoggingCase = {
   },
   expectedCreateActivity: {
     owner_id: Number(user.id.split('-')[0]),
-    subject: `SMS conversation with ${contact.name} - 26/07/14`,
+    subject: `SMS conversation with ${contact.name} - 2026-07-14`,
     deal_id: provider.dealId,
     done: true,
     due_date: '2026-07-14',

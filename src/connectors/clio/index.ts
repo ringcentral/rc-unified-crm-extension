@@ -955,10 +955,10 @@ async function createMessageLog({ user, contactInfo, correspondents = [], shared
                         messageSubject = `[Message]: ${messageSubject ?? 'N/A'}\n[Link - failed to upload]: ${imageDownloadLink}`;
                     }
                 }
-                logSubject = sharedSMSLogContent?.subject ?? `SMS conversation with ${contactInfo.name} - ${moment(message.creationTime).utcOffset(Number(user.timezoneOffset)).format(messageLogDateFormat?.date ?? 'MM/DD/YYYY')}`;
+                logSubject = sharedSMSLogContent?.subject ?? `SMS conversation with ${contactInfo.name} - ${moment(message.creationTime).utcOffset(Number(user.timezoneOffset)).format(messageLogDateFormat.date)}`;
                 logBody =
                     '\nConversation summary\n' +
-                    `${moment(message.creationTime).utcOffset(Number(user.timezoneOffset)).format(messageLogDateFormat?.date ?? 'dddd, MMMM DD, YYYY')}\n` +
+                    `${moment(message.creationTime).utcOffset(Number(user.timezoneOffset)).format(messageLogDateFormat.date)}\n` +
                     'Participants\n' +
                     `    ${userName}\n` +
                     `    ${contactInfo.name}\n` +
@@ -966,14 +966,14 @@ async function createMessageLog({ user, contactInfo, correspondents = [], shared
                     '\nConversation(1 messages)\n' +
                     'BEGIN\n' +
                     '------------\n' +
-                    `${message.direction === 'Inbound' ? `${contactInfo.name} (${contactInfo.phoneNumber})` : userName} ${moment(message.creationTime).utcOffset(Number(user.timezoneOffset)).format(messageLogDateFormat?.time ?? 'hh:mm A')}\n` +
+                    `${message.direction === 'Inbound' ? `${contactInfo.name} (${contactInfo.phoneNumber})` : userName} ${moment(message.creationTime).utcOffset(Number(user.timezoneOffset)).format(messageLogDateFormat.time)}\n` +
                     `${messageSubject}\n` +
                     '------------\n' +
                     'END\n\n' +
                     '--- Created via RingCentral App Connect';
                 break;
             case 'Voicemail':
-                logSubject = `Voicemail left by ${contactInfo.name} - ${moment(message.creationTime).utcOffset(Number(user.timezoneOffset)).format(messageLogDateFormat?.date ?? 'MM/DD/YYYY')}`;
+                logSubject = `Voicemail left by ${contactInfo.name} - ${moment(message.creationTime).utcOffset(Number(user.timezoneOffset)).format(messageLogDateFormat.date)}`;
                 logBody = `Voicemail recording link: ${recordingLink} \n\n--- Created via RingCentral App Connect`;
                 break;
             case 'Fax':
@@ -984,7 +984,7 @@ async function createMessageLog({ user, contactInfo, correspondents = [], shared
                 }
                 catch (e) {
                     logger.error('Error uploading fax document', { stack: e.stack });
-                    logSubject = `Fax document sent from ${contactInfo.name} - ${moment(message.creationTime).utcOffset(Number(user.timezoneOffset)).format(messageLogDateFormat?.date ?? 'YY/MM/DD')}`;
+                    logSubject = `Fax document sent from ${contactInfo.name} - ${moment(message.creationTime).utcOffset(Number(user.timezoneOffset)).format(messageLogDateFormat.date)}`;
                     logBody = `Fax failed to be uploaded to Clio.\nFax document link: ${faxDocLink} \n\n--- Created via RingCentral App Connect`;
                 }
                 break;
@@ -1029,7 +1029,7 @@ async function createMessageLog({ user, contactInfo, correspondents = [], shared
                     type: "TimeEntry",
                     date: moment(timeEntryMessage.creationTime).format('YYYY-MM-DD'),
                     quantity: billableTimeSeconds,
-                    note: `${messageCount > 1 ? `${messageCount} selected SMS messages` : 'SMS message'} with ${contactInfo.name} sent on ${moment(timeEntryMessage.creationTime).utcOffset(Number(user.timezoneOffset)).format(messageLogDateFormat?.date ?? 'MM/DD/YYYY')} at ${moment(timeEntryMessage.creationTime).utcOffset(Number(user.timezoneOffset)).format(messageLogDateFormat?.time ?? 'HH:mm:ss')}`,
+                    note: `${messageCount > 1 ? `${messageCount} selected SMS messages` : 'SMS message'} with ${contactInfo.name} sent on ${moment(timeEntryMessage.creationTime).utcOffset(Number(user.timezoneOffset)).format(messageLogDateFormat.date)} at ${moment(timeEntryMessage.creationTime).utcOffset(Number(user.timezoneOffset)).format(messageLogDateFormat.time)}`,
                     communication: {
                         id: addLogRes.data.data.id
                     },
@@ -1115,7 +1115,7 @@ async function updateMessageLog({ user, contactInfo, sharedSMSLogContent, existi
         const originalNote = logBody.split('BEGIN\n------------\n')[1];
         const endMarker = '------------\nEND';
         const newMessageLog =
-            `${message.direction === 'Inbound' ? `${contactInfo.name} (${contactInfo.phoneNumber})` : userName} ${moment(message.creationTime).utcOffset(Number(user.timezoneOffset)).format(messageLogDateFormat?.time ?? 'hh:mm A')}\n` +
+            `${message.direction === 'Inbound' ? `${contactInfo.name} (${contactInfo.phoneNumber})` : userName} ${moment(message.creationTime).utcOffset(Number(user.timezoneOffset)).format(messageLogDateFormat.time)}\n` +
             `${messageSubject}\n\n`;
         logBody = logBody.replace(endMarker, `${newMessageLog}${endMarker}`);
 
@@ -1148,7 +1148,7 @@ async function updateMessageLog({ user, contactInfo, sharedSMSLogContent, existi
                     type: "TimeEntry",
                     date: moment(timeEntryMessage.creationTime).format('YYYY-MM-DD'),
                     quantity: billableTimeSeconds,
-                    note: `SMS message with ${contactInfo.name} sent on ${moment(timeEntryMessage.creationTime).utcOffset(Number(user.timezoneOffset)).format(messageLogDateFormat?.date ?? 'MM/DD/YYYY')} at ${moment(timeEntryMessage.creationTime).utcOffset(Number(user.timezoneOffset)).format(messageLogDateFormat?.time ?? 'HH:mm:ss')}`,
+                    note: `SMS message with ${contactInfo.name} sent on ${moment(timeEntryMessage.creationTime).utcOffset(Number(user.timezoneOffset)).format(messageLogDateFormat.date)} at ${moment(timeEntryMessage.creationTime).utcOffset(Number(user.timezoneOffset)).format(messageLogDateFormat.time)}`,
                     communication: {
                         id: existingClioLogId
                     },
@@ -1716,7 +1716,7 @@ async function uploadFaxToClio({ user, authHeader, faxDownloadLink, faxDocLink, 
             headers: { 'Authorization': authHeader }
         }
     )
-    logSubject = `Fax document sent from ${contactInfo.name} - ${moment(message.creationTime).format(resolveMessageLogDateFormat(user.userSettings)?.date ?? 'YY/MM/DD')}`;
+    logSubject = `Fax document sent from ${contactInfo.name} - ${moment(message.creationTime).format(resolveMessageLogDateFormat(user.userSettings).date)}`;
     if (patchDocResponse.data.data.latest_document_version.fully_uploaded) {
         logBody = `Fax uploaded to Clio successfully.\nFax Status: ${message.messageStatus}\nPage count: ${message.faxPageCount}\nFax document link: https://${user.hostname}/nc/#/documents/${documentId}/details\nLocation: ${message.direction === 'Inbound' ? message.from.location : message.to[0].location} \n\n--- Created via RingCentral App Connect`;
     }

@@ -880,10 +880,10 @@ async function createMessageLog({ user, contactInfo, correspondents, sharedSMSLo
         const messageType = recordingLink ? 'Voicemail' : (faxDocLink ? 'Fax' : 'SMS');
         switch (messageType) {
             case 'SMS':
-                title = `SMS conversation with ${contactInfo.name} - ${moment(message.creationTime).format(messageLogDateFormat?.date ?? 'YY/MM/DD')}`;
+                title = `SMS conversation with ${contactInfo.name} - ${moment(message.creationTime).format(messageLogDateFormat.date)}`;
                 details =
                     '\nConversation summary\n' +
-                    `${moment(message.creationTime).format(messageLogDateFormat?.date ?? 'dddd, MMMM DD, YYYY')}\n` +
+                    `${moment(message.creationTime).format(messageLogDateFormat.date)}\n` +
                     'Participants\n' +
                     `    ${userName}\n` +
                     `    ${contactInfo.name}\n` +
@@ -891,18 +891,18 @@ async function createMessageLog({ user, contactInfo, correspondents, sharedSMSLo
                     '\nConversation(1 messages)\n' +
                     'BEGIN\n' +
                     '------------\n' +
-                    `${message.direction === 'Inbound' ? `${contactInfo.name} (${contactInfo.phoneNumber})` : userName} ${moment(message.creationTime).format(messageLogDateFormat?.time ?? 'hh:mm A')}\n` +
+                    `${message.direction === 'Inbound' ? `${contactInfo.name} (${contactInfo.phoneNumber})` : userName} ${moment(message.creationTime).format(messageLogDateFormat.time)}\n` +
                     `${message.subject}\n\n` +
                     '------------\n' +
                     'END\n\n' +
                     '--- Created via RingCentral App Connect';
                 break;
             case 'Voicemail':
-                title = `Voicemail left by ${contactInfo.name} - ${moment(message.creationTime).format(messageLogDateFormat?.date ?? 'YY/MM/DD')}`;
+                title = `Voicemail left by ${contactInfo.name} - ${moment(message.creationTime).format(messageLogDateFormat.date)}`;
                 details = `Voicemail recording link: ${recordingLink} \n\n--- Created via RingCentral App Connect`;
                 break;
             case 'Fax':
-                title = `Fax document sent from ${contactInfo.name} - ${moment(message.creationTime).format(messageLogDateFormat?.date ?? 'YY/MM/DD')}`;
+                title = `Fax document sent from ${contactInfo.name} - ${moment(message.creationTime).format(messageLogDateFormat.date)}`;
                 details = `Fax document link: ${faxDocLink} \n\n--- Created via RingCentral App Connect`;
                 break;
         }
@@ -979,7 +979,7 @@ async function updateMessageLog({ user, contactInfo, sharedSMSLogContent, existi
         const endMarker = '------------\nEND';
         const messageLogDateFormat = resolveMessageLogDateFormat(user.userSettings);
         const newMessageLog =
-            `${message.direction === 'Inbound' ? `${contactInfo.name} (${contactInfo.phoneNumber})` : userName} ${moment(message.creationTime).format(messageLogDateFormat?.time ?? 'hh:mm A')}\n` +
+            `${message.direction === 'Inbound' ? `${contactInfo.name} (${contactInfo.phoneNumber})` : userName} ${moment(message.creationTime).format(messageLogDateFormat.time)}\n` +
             `${message.subject}\n`;
         logBody = logBody.replace(endMarker, `${newMessageLog}${endMarker}`);
 

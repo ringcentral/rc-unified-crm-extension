@@ -20,20 +20,10 @@ const moment = require('moment-timezone');
 const { LOG_DETAILS_FORMAT_TYPE } = require('./constants');
 const { parseMessageLogDateFormat } = require('./messageLogDateFormat');
 
-const LEGACY_SHARED_SMS_DATE_FORMATS: SharedSMSDateFormats = Object.freeze({
-    subjectDateTime: 'MM/DD/YYYY hh:mm A',
-    summaryDate: 'dddd, MMMM DD, YYYY',
-    summaryTime: 'hh:mm A',
-    entryDateTime: 'YYYY-MM-DD hh:mm A'
-});
-
 // Maps the user's message-log date format onto each dated position. Missing,
-// `default` or unsupported values keep the legacy formats unchanged.
+// `default` or unsupported values use the default format.
 function getSharedSMSDateFormats(messageLogDateFormat?: string | null): SharedSMSDateFormats {
     const resolvedFormat = parseMessageLogDateFormat(messageLogDateFormat);
-    if (!resolvedFormat) {
-        return LEGACY_SHARED_SMS_DATE_FORMATS;
-    }
     return {
         subjectDateTime: resolvedFormat.dateTime,
         summaryDate: resolvedFormat.date,
@@ -41,6 +31,8 @@ function getSharedSMSDateFormats(messageLogDateFormat?: string | null): SharedSM
         entryDateTime: resolvedFormat.dateTime
     };
 }
+
+const DEFAULT_SHARED_SMS_DATE_FORMATS: SharedSMSDateFormats = Object.freeze(getSharedSMSDateFormats());
 
 // `user.timezoneOffset` is stored as a string such as "-4" or "5.5" (hours).
 // moment ignores offset strings without a colon, so those must be numbers.
@@ -116,7 +108,7 @@ function composeSubject({
     conversationCreatedDate,
     customSubject,
     includeTime,
-    dateTimeFormat = LEGACY_SHARED_SMS_DATE_FORMATS.subjectDateTime
+    dateTimeFormat = DEFAULT_SHARED_SMS_DATE_FORMATS.subjectDateTime
 }: {
     logFormat: SharedSMSLogFormat;
     contactName: string;
@@ -430,7 +422,7 @@ function composePlainTextBody({
     messageCount,
     noteCount,
     formattedEntries,
-    dateFormats = LEGACY_SHARED_SMS_DATE_FORMATS
+    dateFormats = DEFAULT_SHARED_SMS_DATE_FORMATS
 }: ComposeSharedSMSFormattedBodyParams): string {
     let body = '';
 
@@ -484,7 +476,7 @@ function composeHTMLBody({
     messageCount,
     noteCount,
     formattedEntries,
-    dateFormats = LEGACY_SHARED_SMS_DATE_FORMATS
+    dateFormats = DEFAULT_SHARED_SMS_DATE_FORMATS
 }: ComposeSharedSMSFormattedBodyParams): string {
     let body = '';
 
@@ -538,7 +530,7 @@ function composeMarkdownBody({
     messageCount,
     noteCount,
     formattedEntries,
-    dateFormats = LEGACY_SHARED_SMS_DATE_FORMATS
+    dateFormats = DEFAULT_SHARED_SMS_DATE_FORMATS
 }: ComposeSharedSMSFormattedBodyParams): string {
     let body = '';
 

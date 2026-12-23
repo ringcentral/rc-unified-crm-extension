@@ -51,7 +51,7 @@ export interface ComposeSharedSMSLogParams {
   entryOrder?: 'newestFirst' | 'oldestFirst';
   /**
    * The user's `messageLogDateFormat` setting value. Missing, `default` or
-   * unsupported values keep the legacy date formats.
+   * unsupported values use `YYYY-MM-DD hh:mm:ss A`.
    */
   messageLogDateFormat?: string | null;
 }
@@ -127,6 +127,6 @@ export interface ComposeSharedSMSFormattedBodyParams {
   messageCount: number;
   noteCount: number;
   formattedEntries: SharedSMSProcessedEntry[];
-  /** Defaults to the legacy formats. */
+  /** Defaults to the `YYYY-MM-DD hh:mm:ss A` formats. */
   dateFormats?: SharedSMSDateFormats;
 }

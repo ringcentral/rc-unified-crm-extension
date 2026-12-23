@@ -123,7 +123,7 @@ describe('sharedSMSComposer', () => {
         includeTime: true
       });
 
-      expect(result.subject).toBe('SMS conversation with John Customer - 01/15/2024 10:30 AM');
+      expect(result.subject).toBe('SMS conversation with John Customer - 2024-01-15 10:30:00 AM');
     });
 
     test('should omit the date suffix when the conversation creation time is invalid', () => {
@@ -192,7 +192,7 @@ describe('sharedSMSComposer', () => {
         customSubject: 'Follow-up with John'
       });
 
-      expect(dated.subject).toBe('SMS conversation with John Customer - 01/15/2024 10:30 AM');
+      expect(dated.subject).toBe('SMS conversation with John Customer - 2024-01-15 10:30:00 AM');
       expect(custom.subject).toBe('Follow-up with John');
     });
 
@@ -340,12 +340,12 @@ describe('sharedSMSComposer', () => {
     });
 
     test.each([
-      ['an hours string', '-4', '01/15/2024 06:30 AM', '2024-01-15 06:30 AM'],
-      ['a fractional hours string', '5.5', '01/15/2024 04:00 PM', '2024-01-15 04:00 PM'],
-      ['a numeric hours value', -4, '01/15/2024 06:30 AM', '2024-01-15 06:30 AM'],
-      ['a minutes string', '-240', '01/15/2024 06:30 AM', '2024-01-15 06:30 AM'],
-      ['an +HH:MM string', '+05:30', '01/15/2024 04:00 PM', '2024-01-15 04:00 PM'],
-      ['zero', '0', '01/15/2024 10:30 AM', '2024-01-15 10:30 AM'],
+      ['an hours string', '-4', '2024-01-15 06:30:00 AM', '2024-01-15 06:30:00 AM'],
+      ['a fractional hours string', '5.5', '2024-01-15 04:00:00 PM', '2024-01-15 04:00:00 PM'],
+      ['a numeric hours value', -4, '2024-01-15 06:30:00 AM', '2024-01-15 06:30:00 AM'],
+      ['a minutes string', '-240', '2024-01-15 06:30:00 AM', '2024-01-15 06:30:00 AM'],
+      ['an +HH:MM string', '+05:30', '2024-01-15 04:00:00 PM', '2024-01-15 04:00:00 PM'],
+      ['zero', '0', '2024-01-15 10:30:00 AM', '2024-01-15 10:30:00 AM'],
     ])('applies the user timezone offset given as %s to the subject and entries', (_label, timezoneOffset, subjectTime, entryTime) => {
       const result = composeSharedSMSLog({
         logFormat: LOG_DETAILS_FORMAT_TYPE.PLAIN_TEXT,
@@ -976,7 +976,7 @@ describe('sharedSMSComposer', () => {
       });
 
       // 10:30 UTC + 5 hours = 15:30 (3:30 PM)
-      expect(result[0].content).toContain('03:30 PM');
+      expect(result[0].content).toContain('03:30:00 PM');
     });
 
     test('should handle empty entities array', () => {
@@ -1466,21 +1466,21 @@ describe('sharedSMSComposer', () => {
       ['the default sentinel', 'default'],
       ['an unsupported value', 'YYYY'],
       ['an empty string', '']
-    ])('keeps the legacy output for %s', (_label, messageLogDateFormat) => {
+    ])('uses the default format for %s', (_label, messageLogDateFormat) => {
       for (const logFormat of [
         LOG_DETAILS_FORMAT_TYPE.PLAIN_TEXT,
         LOG_DETAILS_FORMAT_TYPE.HTML,
         LOG_DETAILS_FORMAT_TYPE.MARKDOWN
       ]) {
-        const legacy = compose({ logFormat, includeTime: true });
+        const expected = compose({ logFormat, includeTime: true, messageLogDateFormat: 'YYYY-MM-DD hh:mm:ss A' });
         const result = compose({ logFormat, includeTime: true, messageLogDateFormat });
 
-        expect(result).toEqual(legacy);
+        expect(result).toEqual(expected);
       }
-      const legacy = compose({ includeTime: true });
-      expect(legacy.subject).toBe('SMS conversation with John Customer - 01/15/2024 02:30 PM');
-      expect(legacy.body).toContain('Started: Monday, January 15, 2024 at 02:30 PM');
-      expect(legacy.body).toContain('John Customer said on 2024-01-15 02:30 PM:');
+      const result = compose({ includeTime: true, messageLogDateFormat });
+      expect(result.subject).toBe('SMS conversation with John Customer - 2024-01-15 02:30:45 PM');
+      expect(result.body).toContain('Started: 2024-01-15 at 02:30:45 PM');
+      expect(result.body).toContain('John Customer said on 2024-01-15 02:30:45 PM:');
     });
 
     test('keeps the user timezone offset', () => {

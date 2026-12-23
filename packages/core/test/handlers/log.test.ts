@@ -3098,7 +3098,7 @@ describe('Log Handler', () => {
           expect.objectContaining({ id: 'msg-3' }),
         ],
         sharedSMSLogContent: expect.objectContaining({
-          subject: 'SMS conversation with Test Contact - 01/01/2024 10:00 AM',
+          subject: 'SMS conversation with Test Contact - 2024-01-01 10:00:00 AM',
           body: expect.stringContaining('First'),
         }),
       }));
@@ -3123,7 +3123,7 @@ describe('Log Handler', () => {
 
     test.each([
       ['the configured message log date format', { messageLogDateFormat: { value: 'DD/MM/YYYY HH:mm:ss' } }, 'SMS conversation with Test Contact - 02/01/2024 09:00:00', 'Started: 02/01/2024 at 09:00:00', 'said on 02/01/2024 09:00:00:'],
-      ['the legacy formats when the setting is default', { messageLogDateFormat: { value: 'default' } }, 'SMS conversation with Test Contact - 01/02/2024 09:00 AM', 'Started: Tuesday, January 02, 2024 at 09:00 AM', 'said on 2024-01-02 09:00 AM:'],
+      ['the default format when the setting is default', { messageLogDateFormat: { value: 'default' } }, 'SMS conversation with Test Contact - 2024-01-02 09:00:00 AM', 'Started: 2024-01-02 at 09:00:00 AM', 'said on 2024-01-02 09:00:00 AM:'],
     ])('composes the selected-message entry with %s', async (_label, userSettings, subject, startedLine, entryTime) => {
       await UserModel.create({
         id: 'test-user-id',
@@ -3293,7 +3293,7 @@ describe('Log Handler', () => {
       expect(result.successful).toBe(true);
       expect(mockConnector.createMessageLog).toHaveBeenCalledWith(expect.objectContaining({
         sharedSMSLogContent: expect.objectContaining({
-          subject: 'SMS conversation with Test Contact - 01/01/2024 06:00 AM',
+          subject: 'SMS conversation with Test Contact - 2024-01-01 06:00:00 AM',
         }),
       }));
     });

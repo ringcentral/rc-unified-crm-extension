@@ -20,7 +20,7 @@ For each setting that can be managed by an admin, one can do the following:
 
 ## Message log date format
 
-Under **Managed settings → Activity logging**, admins can manage **Date format** for SMS, voicemail, and fax logs. Choose **CRM default (keep current format)** to keep each CRM's existing format, or one of the same formats offered for call logs. Turn off **Customizable by user** to lock the format for everyone. See [Message log date format](sms.md#message-log-date-format) for what the setting changes.
+Under **Managed settings → Activity logging → Message log details**, admins can manage **Date format** for SMS, voicemail, and fax logs. The options are the same formats offered for call logs, and the default is **General 12H**. Turn off **Customizable by user** to lock the format for everyone. See [Message log date format](sms.md#message-log-date-format) for what the setting changes.
 
 ## What users within your account will see
 

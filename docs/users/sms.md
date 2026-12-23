@@ -34,12 +34,11 @@ Under **Settings → Logging → Message log details**, choose a **Date format**
 
 | Option | Example |
 |--------|---------|
-| **CRM default (keep current format)** | Each CRM keeps the format it already uses, such as `24/01/15` in titles and `Monday, January 15, 2024` in conversation summaries. This is the default. |
-| **General 12H** / **General 24H** | `2024-01-15 02:30:45 PM` / `2024-01-15 14:30:45` |
+| **General 12H** (default) / **General 24H** | `2024-01-15 02:30:45 PM` / `2024-01-15 14:30:45` |
 | **US 12H** / **US 24H** | `01/15/2024 02:30:45 PM` / `01/15/2024 14:30:45` |
 | **EU 12H** / **EU 24H** | `15/01/2024 02:30:45 PM` / `15/01/2024 14:30:45` |
 
-When you choose a format, App Connect applies it to the text of each new log:
+App Connect applies the format to the text of each new log. If you have not chosen one, it uses **General 12H**:
 
 * Titles and subjects that show only a date, such as `SMS conversation with Jane Doe - 15/01/2024`, `Voicemail left by Jane Doe - 15/01/2024`, and `Fax document sent from Jane Doe - 15/01/2024`, use the date part.
 * The conversation summary date uses the date part, and the time next to each message uses the time part, for example `14:30:45`.
